@@ -236,6 +236,14 @@ svg.chart{width:100%;height:auto;display:block}
 .addex{width:100%;border:1.5px dashed #cdbfb4;border-radius:18px;padding:16px;display:flex;justify-content:center;align-items:center;gap:8px;color:var(--wine);font-weight:600;font-size:15px}
 .wkbar{position:fixed;left:0;right:0;bottom:0;padding:16px 18px calc(var(--safe-b) + 14px);background:linear-gradient(rgba(251,244,240,0),var(--bg) 35%);max-width:520px;margin:0 auto;z-index:15}
 .wkbar .btn{padding:16px;font-size:16px;box-shadow:0 8px 22px rgba(107,35,41,.28)}
+.lock{max-width:340px;margin:0 auto}
+.pindots{display:flex;justify-content:center;gap:16px;margin:26px 0 34px}
+.pindots i{width:14px;height:14px;border-radius:50%;border:1.6px solid var(--wine)}
+.pindots i.on{background:var(--wine)}
+.pindots.shake{animation:shake .35s}
+@keyframes shake{25%{transform:translateX(-10px)}75%{transform:translateX(10px)}}
+.keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;justify-items:center}
+.keypad button{width:76px;height:76px;border-radius:50%;background:var(--card);font-size:28px;font-weight:500;display:grid;place-items:center;box-shadow:0 4px 14px rgba(80,40,20,.06)}
 .toast{position:fixed;left:50%;bottom:calc(var(--safe-b) + 100px);transform:translateX(-50%);background:var(--ink);color:#fff;padding:11px 18px;border-radius:99px;font-size:14px;z-index:60;animation:fi .2s}
 </style>
 </head>
@@ -354,8 +362,8 @@ function defaults(){return{
   reportSeen:''
 }}
 let S;
-function load(){
-  try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){S=null}
+function load(obj){
+  S=obj;
   const d=defaults();
   if(!S||typeof S!=='object')S=d;
   for(const k in d) if(S[k]===undefined) S[k]=d[k];
@@ -364,8 +372,22 @@ function load(){
   S.ctrain.forEach(normT);S.mytrain.forEach(normT);S.goals.forEach(g=>{if(!g.type)g.type='rucno'});
   if(!S.mig3){const P=S.settings.prices;if(num(P.individualni)===20)P.individualni=25;if(num(P.masaza)===20)P.masaza=40;P.grupa=0;S.mig3=true}
 }
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Spremanje nije uspjelo')}}
-load();
+/* ---------- zaštita: PIN + šifriranje (AES-GCM, ključ iz PIN-a preko PBKDF2) ---------- */
+const te=new TextEncoder(),tdc=new TextDecoder();
+function b64e(buf){let s='';const a=new Uint8Array(buf);for(let i=0;i<a.length;i+=0x8000)s+=String.fromCharCode.apply(null,a.subarray(i,i+0x8000));return btoa(s)}
+function b64d(str){const b=atob(str),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a}
+async function deriveKey(pin,salt){const base=await crypto.subtle.importKey('raw',te.encode(pin),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:250000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+let CK=null,CSALT=null,CLEN=4;
+async function encryptObj(obj){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},CK,te.encode(JSON.stringify(obj)));return JSON.stringify({enc:1,v:1,len:CLEN,salt:b64e(CSALT),iv:b64e(iv),data:b64e(ct)})}
+async function decryptWith(pin,env){const salt=b64d(env.salt),key=await deriveKey(pin,salt);const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64d(env.iv)},key,b64d(env.data));return{obj:JSON.parse(tdc.decode(pt)),key,salt}}
+let saveQ=Promise.resolve(),LOCKED=false,ENV=null;
+function save(){
+  if(LOCKED)return;
+  if(CK){const snap=JSON.parse(JSON.stringify(S));saveQ=saveQ.then(()=>encryptObj(snap)).then(t=>localStorage.setItem(KEY,t)).catch(()=>toast('Spremanje nije uspjelo'));return}
+  try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Spremanje nije uspjelo')}
+}
+(()=>{let raw=null;try{raw=localStorage.getItem(KEY)}catch(e){}let o=null;try{o=JSON.parse(raw)}catch(e){}
+  if(o&&o.enc){ENV=o;LOCKED=true;CLEN=o.len||4;load(null)}else load(o)})();
 
 /* ui stanje (ne sprema se) */
 let _dr=null;try{_dr=JSON.parse(localStorage.getItem('nika_draft'))}catch(e){}
@@ -479,6 +501,7 @@ function reminders(){
   const tm=addDays(today(),1),n=dayWork(tm).length;
   if(n)r.push({icon:'cal',text:`Sutra imaš ${n} ${n===1?'termin':n<5?'termina':'termina'}`,a:'calday',d:tm});
   if(+today().slice(8)<=10&&S.reportSeen!==prevMonth()&&hasData())r.push({icon:'chart',text:`Stigao je izvještaj za ${MJ[+prevMonth().slice(5)-1]}`,a:'report'});
+  if(hasData()&&(!S.lastBackup||diffDays(S.lastBackup,today())>=7))r.push({icon:'share',text:S.lastBackup?`Spremi backup (zadnji prije ${diffDays(S.lastBackup,today())} dana)`:'Spremi prvi backup podataka',a:'export'});
   return r;
 }
 const hasData=()=>S.events.length||S.tx.length||S.clients.length;
@@ -523,7 +546,7 @@ function histHTML(list,entries,showClient){
 
 /* ---------- unos treninga (kao mini app za vježbanje) ---------- */
 const DKEY='nika_draft';
-const saveDraft=()=>{try{U.draft?localStorage.setItem(DKEY,JSON.stringify({d:U.draft,o:U.draftOrig})):localStorage.removeItem(DKEY)}catch(e){}};
+const saveDraft=()=>{try{U.draft&&!CK&&!LOCKED?localStorage.setItem(DKEY,JSON.stringify({d:U.draft,o:U.draftOrig})):localStorage.removeItem(DKEY)}catch(e){}};
 const wkEntries=(list,cid)=>S[list].filter(t=>list==='mytrain'||t.clientId===cid);
 function wkStart(list,cid,date,openExisting){
   date=date||today();
@@ -598,7 +621,7 @@ const $app=document.getElementById('app');
 function render(keepScroll){
   const y=window.scrollY;
   const pagesEl=document.querySelector('.pages');const px=pagesEl?pagesEl.scrollLeft:0;
-  const fn=SCREENS[U.route]||SCREENS.home;
+  const fn=LOCKED?lockScreen:(SCREENS[U.route]||SCREENS.home);
   $app.innerHTML=fn();
   if(keepScroll)window.scrollTo(0,y);else window.scrollTo(0,0);
   const p=document.querySelector('.pages');
@@ -982,6 +1005,16 @@ SCREENS.vjencanje=()=>{
 };
 OSUB.vjencanje=()=>{U.sub=null;U.route='vjencanje';return SCREENS.vjencanje()};
 
+/* ---------- ZAKLJUČANO ---------- */
+let PINBUF='';
+function lockScreen(){
+  const dots=[...Array(CLEN)].map((_,i)=>`<i class="${i<PINBUF.length?'on':''}"></i>`).join('');
+  const keys=['1','2','3','4','5','6','7','8','9','','0','del'];
+  return`<div class="lock"><div class="hello" style="margin:40px 0 6px;text-align:center"><b>${esc((S&&S.settings&&S.settings.name&&!LOCKED)?S.settings.name:'Nika')}<span class="dotc">.</span></b></div>
+  <div class="mut" style="text-align:center">Upiši PIN</div><div class="pindots" id="pindots">${dots}</div>
+  <div class="keypad">${keys.map(k=>k===''?'<span></span>':`<button data-a="pin" data-k="${k}">${k==='del'?ic('back',24):k}</button>`).join('')}</div></div>`;
+}
+
 /* ---------- CJENIK ---------- */
 SCREENS.cjenik=()=>topbar('Cjenik','Treninzi • paketi • masaže')+Object.entries(PCATS).map(([k,l])=>{const it=(S.pricelist||[]).filter(x=>x.cat===k);if(!it.length&&k==='ostalo')return'';
   return`<div class="sec"><h2 class="sp" style="font-size:17px">${l}</h2></div><div class="card list">${it.map(x=>`<button class="it" data-a="plEdit" data-id="${x.id}"><div class="sp"><div class="t">${esc(x.name)}</div><div class="s">${{jednokratno:'po terminu',paket:x.count+' termina'+(x.days?' · vrijedi '+x.days+' dana':''),mjesecno:'mjesečno'}[x.kind]}${x.mins?' · '+x.mins+' min':''}</div></div><span class="amt">${eur(x.price)}</span></button>`).join('')||'<div class="empty">Nema stavki.</div>'}</div>`}).join('')+`
@@ -999,7 +1032,9 @@ SCREENS.postavke=()=>topbar('Postavke','Profil • cjenik • podaci')+`
 </div>
 <div class="sec"><h2 class="sp">Podaci</h2></div>
 <div class="card list">
-<button class="it" data-a="export"><span class="icbg">${ic('share',20)}</span><div class="sp"><div class="t">Spremi backup</div><div class="s">Preporuka: jednom tjedno, spremi u Datoteke ili pošalji sebi</div></div></button>
+<button class="it" data-a="${CK?'pinSet':'pinSet'}"><span class="icbg">${ic('eyeoff',20)}</span><div class="sp"><div class="t">${CK?'Promijeni PIN':'Uključi PIN'}</div><div class="s">${CK?'Uključeno: podaci su šifrirani, app se zaključa nakon 5 min u pozadini':'Zaključaj app i šifriraj podatke'}</div></div></button>
+${CK?`<button class="it" data-a="pinOff"><span class="icbg">${ic('eye',20)}</span><div class="sp"><div class="t">Isključi PIN</div></div></button>`:''}
+<button class="it" data-a="export"><span class="icbg">${ic('share',20)}</span><div class="sp"><div class="t">Spremi backup</div><div class="s">${S.lastBackup?'Zadnji: '+fdy(S.lastBackup)+' · ':''}spremi u Datoteke → iCloud Drive${CK?' · šifriran PIN-om':''}</div></div></button>
 <button class="it" data-a="import"><span class="icbg">${ic('down',20)}</span><div class="sp"><div class="t">Vrati iz backupa</div><div class="s">Učitaj prije spremljenu .json datoteku</div></div></button>
 <button class="it" data-a="reseed"><span class="icbg">${ic('cal',20)}</span><div class="sp"><div class="t">Dodaj stalne termine</div><div class="s">Natalija, Ana, Iva J., četvorke, grupe, masaža (od 7. 12.)</div></div></button>
 <button class="it" data-a="demo"><span class="icbg">${ic('chart',20)}</span><div class="sp"><div class="t">Učitaj primjer podataka</div><div class="s">Za isprobavanje (zamjenjuje postojeće)</div></div></button>
@@ -1025,7 +1060,7 @@ function field(f,v){
   if(f.type==='check')return`<label class="f chk2" data-k="${f.k}" ${w}><input type="checkbox" name="${f.k}" ${val?'checked':''}><span>${f.label}</span></label>`;
   if(f.type==='range')return`<label class="f" data-k="${f.k}" ${w}><span>${f.label}: <b class="rv">${val||0}</b>%</span><input type="range" min="0" max="100" step="5" name="${f.k}" value="${val||0}" oninput="this.parentNode.querySelector('.rv').textContent=this.value"></label>`;
   if(f.type==='html')return f.html;
-  return`<label class="f" data-k="${f.k}" ${w}><span>${f.label}</span><input name="${f.k}" type="${f.type||'text'}" ${f.type==='number'?'inputmode="decimal" step="any"':''} value="${esc(val)}" placeholder="${esc(f.ph||'')}"></label>`;
+  return`<label class="f" data-k="${f.k}" ${w}><span>${f.label}</span><input name="${f.k}" type="${f.type||'text'}" ${f.type==='number'?'inputmode="decimal" step="any"':f.type==='password'?'inputmode="numeric" autocomplete="off"':''} value="${esc(val)}" placeholder="${esc(f.ph||'')}"></label>`;
 }
 function openForm({title,fields,data={},onSave,onDelete,saveLabel='Spremi'}){
   const html=`<h3>${title}</h3><form>${fields.map(f=>f.row?`<div class="fr">${f.row.map(x=>field(x,data[x.k])).join('')}</div>`:field(f,data[f.k])).join('')}
@@ -1352,8 +1387,23 @@ const A={
   setStartOld:()=>openForm({title:'Početno stanje',data:S.settings.start,fields:[{k:'osobno',label:'Osobno (€): koliko imaš sad',type:'number'},{k:'posao',label:'Posao (€)',type:'number'}],onSave:v=>{S.settings.start={osobno:num(v.osobno),posao:num(v.posao)}}}),
   setCats:()=>openForm({title:'Kategorije troškova',data:{o:S.settings.cats.osobno.join('\n'),p:S.settings.cats.posao.join('\n')},fields:[{k:'o',label:'Osobne (jedna po retku)',type:'textarea'},{k:'p',label:'Poslovne (jedna po retku)',type:'textarea'}],onSave:v=>{const sp=t=>[...new Set(t.split('\n').map(x=>x.trim()).filter(Boolean))];S.settings.cats.osobno=sp(v.o).length?sp(v.o):['Ostalo'];S.settings.cats.posao=sp(v.p).length?sp(v.p):['Ostalo']}}),
   setAccs:()=>openSheet(`<h3>Štedni računi</h3><div class="card list">${S.accounts.map(a=>`<button class="it" data-a="accEdit" data-id="${a.id}"><span class="icbg">${ic(a.icon,20)}</span><span class="sp t">${esc(a.name)}</span>${ic('edit',18)}</button>`).join('')}</div><div class="btns"><button class="btn block" data-a="accEdit">${ic('plus',18)} Novi račun</button></div>`),
-  export:()=>shareFile('nika-backup-'+today()+'.json',JSON.stringify(S),'application/json'),
-  import:()=>{const i=document.getElementById('impf');i.onchange=()=>{const f=i.files[0];if(!f)return;f.text().then(t=>{try{const o=JSON.parse(t);if(!o||!o.settings)throw 0;if(!confirm('Zamijeniti sve podatke onima iz backupa?'))return;localStorage.setItem(KEY,JSON.stringify(o));load();toast('Backup vraćen');render()}catch(e){toast('Ovo nije ispravan backup')}})};i.click()},
+  pin:async d=>{
+    if(d.k==='del'){PINBUF=PINBUF.slice(0,-1)}else if(PINBUF.length<CLEN)PINBUF+=d.k;
+    render();if(PINBUF.length<CLEN)return;
+    const pin=PINBUF;try{const r=await decryptWith(pin,ENV);CK=r.key;CSALT=r.salt;PINBUF='';LOCKED=false;load(r.obj);postLoad();render()}
+    catch(e){PINBUF='';render();const el=document.getElementById('pindots');if(el){el.classList.add('shake')}toast('Pogrešan PIN')}},
+  pinSet:()=>openForm({title:CK?'Promijeni PIN':'Uključi PIN',saveLabel:'Spremi PIN',data:{},fields:[
+    {type:'html',html:'<p class="note" style="margin-top:0">Podaci na mobitelu i backupi bit će šifrirani ovim PIN-om. <b>Ako ga zaboraviš, podaci se ne mogu vratiti</b>, pa ga zapiši na sigurno mjesto.</p>'},
+    {k:'p1',label:'Novi PIN (4–6 brojki)',type:'password'},{k:'p2',label:'Ponovi PIN',type:'password'}],
+    onSave:v=>{if(!/^\d{4,6}$/.test(v.p1))return toast('PIN mora imati 4–6 brojki'),false;if(v.p1!==v.p2)return toast('PIN-ovi se ne podudaraju'),false;
+      const salt=crypto.getRandomValues(new Uint8Array(16));deriveKey(v.p1,salt).then(k=>{CK=k;CSALT=salt;CLEN=v.p1.length;save();toast('PIN je uključen');render(true)})}}),
+  pinOff:()=>openForm({title:'Isključi PIN',saveLabel:'Isključi',data:{},fields:[{k:'p',label:'Trenutni PIN',type:'password'}],
+    onSave:v=>{deriveKey(v.p,CSALT).then(k=>encryptObj({t:1}).then(t=>crypto.subtle.decrypt({name:'AES-GCM',iv:b64d(JSON.parse(t).iv)},k,b64d(JSON.parse(t).data)))).then(()=>{CK=null;CSALT=null;save();toast('PIN je isključen');render(true)}).catch(()=>toast('Pogrešan PIN'))}}),
+  export:async()=>{const txt=CK?await encryptObj(S):JSON.stringify(S);S.lastBackup=today();save();render(true);shareFile('nika-backup-'+today()+'.json',txt,'application/json')},
+  import:()=>{const i=document.getElementById('impf');i.onchange=()=>{const f=i.files[0];if(!f)return;f.text().then(t=>{let o;try{o=JSON.parse(t)}catch(e){toast('Ovo nije ispravan backup');return}
+      const apply=(obj,key,salt,len)=>{if(!obj||!obj.settings){toast('Ovo nije ispravan backup');return}if(!confirm('Zamijeniti sve podatke onima iz backupa?'))return;if(!CK&&key){CK=key;CSALT=salt;CLEN=len||4}load(obj);save();toast('Backup vraćen');U.route='home';U.stack=[];render()};
+      if(o&&o.enc){openForm({title:'PIN backupa',saveLabel:'Otključaj',data:{},fields:[{k:'p',label:'PIN kojim je backup spremljen',type:'password'}],onSave:v=>{decryptWith(v.p,o).then(r=>apply(r.obj,r.key,r.salt,o.len)).catch(()=>toast('Pogrešan PIN'))}})}
+      else apply(o)})};i.click()},
   reseed:()=>{const n=S.events.length;seedStalni();save();render(true);toast(S.events.length>n?'Dodano '+(S.events.length-n)+' termina':'Stalni termini su već u kalendaru')},
   wipe:()=>{if(!confirm('Obrisati SVE podatke? Ovo se ne može vratiti.'))return;const n=S.settings.name;S=defaults();S.settings.name=n;save();U.stack=[];U.route='home';render()},
 };
@@ -1376,15 +1426,21 @@ document.addEventListener('change',ev=>{
   if(a==='pc'){U.prog.client=v;U.prog.ex=null;render(true)}
   if(a==='pe'||a==='cpe'||a==='mpe'){U.prog.ex=v;render(true)}
 });
-/* osvježi svake minute (sat, "dolazi") */
+function postLoad(){
 try{if(S.seededV1&&!S.mig1){S.events.forEach(e=>{if((e.series==='stalni4'||e.series==='stalni5')&&e.start==='16:00'&&!e.moved){e.start='15:30';e.end='16:30'}})}S.mig1=true;if(!S.mig4&&!S.demo){const an=S.clients.find(c=>c.name==='Ana');if(an&&an.mode==='termin'){an.mode='mjesecno';an.item='';an.amount=160;an.dueDay=an.dueDay||1;an.start=today()}}S.mig4=true;if(S.seededV1&&!S.demo&&!S.mig2){seedStalni()}S.mig2=true;save();
 if(!S.seededV1){if(S.demo||(!S.events.length&&!S.clients.length)){if(S.demo){const n=S.settings.name;S=defaults();S.settings.name=n}seedStalni();save()}else{S.seededV1=true;save()}}}catch(e){console.error(e)}
+}
+
 
 /* ---------- automatsko ažuriranje: kad je na GitHubu nova verzija, app se sam osvježi ---------- */
-const APP_V='20261203213702';
+const APP_V='20261203215207';
 function checkUpdate(){fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():null).then(v=>{v=(v||'').trim();if(v&&v!==APP_V&&!document.querySelector('.ov')&&U.route!=='wk'){const k='nika_upd_'+v;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');location.replace(location.pathname+'?v='+v)}}).catch(()=>{})}
-checkUpdate();document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
-setInterval(()=>{if(!document.querySelector('.ov')&&!document.hidden&&U.route!=='wk')render(true)},60000);
+let HID=0;
+checkUpdate();document.addEventListener('visibilitychange',()=>{if(document.hidden){HID=Date.now();return}
+  if(CK&&!LOCKED&&HID&&Date.now()-HID>5*60000){saveQ.then(()=>location.reload());return}checkUpdate()});
+setInterval(()=>{if(!LOCKED&&!document.querySelector('.ov')&&!document.hidden&&U.route!=='wk')render(true)},60000);
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+if(!LOCKED)postLoad();
 render();
 </script>
 </body>
