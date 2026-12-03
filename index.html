@@ -418,7 +418,7 @@ const exNames=entries=>[...new Set(entries.flatMap(t=>parseEx(t.text).filter(x=>
 
 
 /* ---------- stalni termini (s dizajna, od 7.12.2026.) ---------- */
-const SEED_START='2026-12-07',SEED_UNTIL='2027-06-30';
+const SEED_START='2026-11-30',SEED_FROM='2026-12-04',SEED_UNTIL='2027-06-30';
 const STALNI=[ // [dan 0=pon, od, do, vrsta, klijentica ili naziv]
  [0,'11:00','12:00','individualni','Natalija'],[2,'11:00','12:00','individualni','Natalija'],
  [1,'15:00','16:00','individualni','Ana'],[3,'15:00','16:00','individualni','Ana'],
@@ -437,9 +437,9 @@ function seedStalni(){
     if(!c){c={id:uid(),name:n,phone:'',mode:m,amount:a,dueDay:1,active:true,note:'',start:today()};S.clients.push(c)}
     cl[n]=c.id});
   STALNI.forEach(([dd,st,en,type,who],j)=>{
-    const series='stalni'+j;if(S.events.some(e=>e.series===series))return;
+    const series='stalni'+j;
     const isC=!who.startsWith('#');let d=addDays(SEED_START,dd);
-    while(d<=SEED_UNTIL){S.events.push({id:uid(),date:d,start:st,end:en,type,clientId:isC?cl[who]:'',title:isC?'':who.slice(1),price:'',status:'',paid:false,series});d=addDays(d,7)}
+    while(d<=SEED_UNTIL){if(d>=SEED_FROM&&!S.events.some(e=>e.series===series&&(e.date===d||e.origDate===d)))S.events.push({id:uid(),date:d,start:st,end:en,type,clientId:isC?cl[who]:'',title:isC?'':who.slice(1),price:'',status:'',paid:false,series});d=addDays(d,7)}
   });
   S.seededV1=true;
 }
@@ -1118,7 +1118,7 @@ document.addEventListener('change',ev=>{
   if(a==='pe'||a==='cpe'||a==='mpe'){U.prog.ex=v;render(true)}
 });
 /* osvježi svake minute (sat, "dolazi") */
-try{if(S.seededV1&&!S.mig1){S.events.forEach(e=>{if((e.series==='stalni4'||e.series==='stalni5')&&e.start==='16:00'&&!e.moved){e.start='15:30';e.end='16:30'}})}S.mig1=true;save();
+try{if(S.seededV1&&!S.mig1){S.events.forEach(e=>{if((e.series==='stalni4'||e.series==='stalni5')&&e.start==='16:00'&&!e.moved){e.start='15:30';e.end='16:30'}})}S.mig1=true;if(S.seededV1&&!S.demo&&!S.mig2){seedStalni()}S.mig2=true;save();
 if(!S.seededV1){if(S.demo||(!S.events.length&&!S.clients.length)){if(S.demo){const n=S.settings.name;S=defaults();S.settings.name=n}seedStalni();save()}else{S.seededV1=true;save()}}}catch(e){console.error(e)}
 setInterval(()=>{if(!document.querySelector('.ov')&&!document.hidden)render(true)},60000);
 render();
