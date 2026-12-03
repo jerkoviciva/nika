@@ -879,14 +879,19 @@ OSUB.treninzi=()=>{
   <button class="fab" data-a="mt">${ic('plus',28,2)}</button>`;
 };
 OSUB.ciklus=()=>{
-  const st=S.cycle.starts.slice().sort();const last=st[st.length-1];
-  let len=num(S.cycle.len)||28;if(st.length>=2){const gaps=st.slice(1).map((d,i)=>diffDays(st[i],d)).filter(g=>g>15&&g<60).slice(-6);if(gaps.length)len=Math.round(sum(gaps,x=>x)/gaps.length)}
+  const C=S.cycle;C.ends=C.ends||{};const st=C.starts.slice().sort();const last=st[st.length-1];
+  let len=num(C.len)||28;if(st.length>=2){const gaps=st.slice(1).map((d,i)=>diffDays(st[i],d)).filter(g=>g>15&&g<60).slice(-6);if(gaps.length)len=Math.round(sum(gaps,x=>x)/gaps.length)}
+  const durs=st.filter(d=>C.ends[d]).map(d=>diffDays(d,C.ends[d])+1).filter(x=>x>0&&x<15).slice(-6);
+  const dur=durs.length?Math.round(sum(durs,x=>x)/durs.length):(num(C.dur)||5);
   const day=last?diffDays(last,today())+1:null,next=last?addDays(last,len):null,inD=next?diffDays(today(),next):null;
-  return topbar('Ciklus','Privatno')+`<div class="count">${last?`<div class="caps mut">Dan ciklusa</div><div class="n">${day}</div><div class="mut" style="margin-top:6px">Sljedeći očekivan: <b>${fd(next)}</b> (${inD>0?'za '+inD+' dana':inD===0?'danas':'kasni '+(-inD)+' dana'})</div>`:'<div class="mut">Upiši kad je počeo zadnji ciklus.</div>'}
-  <div class="btns" style="justify-content:center"><button class="btn" data-a="cyc">${ic('drop',18)} Počeo danas</button><button class="btn ghost" data-a="cycDate">Drugi datum</button></div></div>
-  <div class="card" style="padding:14px 16px;margin-top:14px"><div class="row"><span class="sp mut">Prosječna duljina</span><b>${len} dana</b></div><div class="row" style="margin-top:6px"><span class="sp mut">Trajanje</span><b>${num(S.cycle.dur)||5} dana</b></div><button class="link" style="margin-top:8px" data-a="cycSet">Uredi</button></div>
-  <div class="sec"><h2 class="sp">Povijest</h2></div><div class="card list">${st.slice().reverse().map(d=>`<button class="it" data-a="cycDel" data-d="${d}"><span class="sp">${fdy(d)}</span><span class="mut small">ukloni</span></button>`).join('')||'<div class="empty">Nema unosa.</div>'}</div>
-  <p class="note">Ovo se ne prikazuje na početnoj, da ostane privatno.</p>`;
+  const ongoing=last&&!C.ends[last]&&day<=14;
+  const top=!last?`<div class="mut">Upiši kad je počela zadnja menstruacija.</div><div class="btns" style="justify-content:center"><button class="btn" data-a="cyc">${ic('drop',18)} Počela danas</button><button class="btn ghost" data-a="cycDate">Drugi datum</button></div>`
+   :ongoing?`<div class="caps mut">Menstruacija · dan</div><div class="n">${day}</div><div class="mut" style="margin-top:6px">Očekivani kraj: <b>${fd(addDays(last,dur-1))}</b></div><div class="btns" style="justify-content:center"><button class="btn olive" data-a="cycEnd">${ic('check',18)} Završila danas</button><button class="btn ghost" data-a="cycEndDate">Drugi datum</button></div>`
+   :`<div class="caps mut">Dan ciklusa</div><div class="n">${day}</div><div class="mut" style="margin-top:6px">Sljedeća očekivana: <b>${fd(next)}</b> (${inD>0?'za '+inD+(inD===1?' dan':' dana'):inD===0?'danas':'kasni '+(-inD)+' dana'})</div><div class="btns" style="justify-content:center"><button class="btn" data-a="cyc">${ic('drop',18)} Počela danas</button><button class="btn ghost" data-a="cycDate">Drugi datum</button></div>`;
+  return topbar('Ciklus','Privatno')+`<div class="count">${top}</div>
+  <div class="card" style="padding:14px 16px;margin-top:14px"><div class="row"><span class="sp mut">Prosječna duljina ciklusa</span><b>${len} dana</b></div><div class="row" style="margin-top:6px"><span class="sp mut">Prosječno trajanje menstruacije</span><b>${dur} dana</b></div><button class="link" style="margin-top:8px" data-a="cycSet">Uredi</button></div>
+  <div class="sec"><h2 class="sp">Povijest</h2></div><div class="card list">${st.slice().reverse().map(d=>{const e=C.ends[d];return`<button class="it" data-a="cycEdit" data-d="${d}"><span class="icbg">${ic('drop',18)}</span><div class="sp"><div class="t">${e?fd(d)+' – '+fdy(e):fdy(d)+' – …'}</div><div class="s">${e?(diffDays(d,e)+1)+' dana':'još traje'}</div></div>${ic('edit',16)}</button>`}).join('')||'<div class="empty">Nema unosa.</div>'}</div>
+  <p class="note">Prosjek se računa sam iz povijesti. Ovo se ne prikazuje na početnoj, da ostane privatno.</p>`;
 };
 OSUB.todo=()=>topbar('To-do','Zadaci')+`<div class="card">${S.todos.slice().sort((a,b)=>a.done-b.done||((a.due||'9')<(b.due||'9')?-1:1)).map(todoRow).join('')||'<div class="empty">Nema zadataka.</div>'}</div>
 ${S.todos.some(t=>t.done)?`<div class="btns"><button class="btn ghost" data-a="clearDone">Obriši odrađene</button></div>`:''}<p class="note">Dugi pritisak nije potreban: klik označava gotovo, a uređuješ preko gumba ✎ u zadatku.</p><button class="fab" data-a="addTodo">${ic('plus',28,2)}</button>`;
@@ -1243,7 +1248,12 @@ const A={
   mt:()=>wkStart('mytrain','',today()),
   cyc:()=>{if(!S.cycle.starts.includes(today()))S.cycle.starts.push(today());save();render(true)},
   cycDate:()=>openForm({title:'Početak ciklusa',data:{d:today()},fields:[{k:'d',label:'Datum',type:'date'}],onSave:v=>{if(v.d&&!S.cycle.starts.includes(v.d))S.cycle.starts.push(v.d)}}),
-  cycSet:()=>openForm({title:'Ciklus',data:{len:S.cycle.len,dur:S.cycle.dur},fields:[{k:'len',label:'Duljina ciklusa (dana), koristi se dok nema 2 unosa',type:'number'},{k:'dur',label:'Trajanje (dana)',type:'number'}],onSave:v=>{S.cycle.len=num(v.len)||28;S.cycle.dur=num(v.dur)||5}}),
+  cycSet:()=>openForm({title:'Ciklus',data:{len:S.cycle.len,dur:S.cycle.dur},fields:[{k:'len',label:'Duljina ciklusa (dana), dok nema dovoljno povijesti',type:'number'},{k:'dur',label:'Trajanje menstruacije (dana), dok nema povijesti',type:'number'}],onSave:v=>{S.cycle.len=num(v.len)||28;S.cycle.dur=num(v.dur)||5}}),
+  cycEnd:()=>{const C=S.cycle;C.ends=C.ends||{};const last=C.starts.slice().sort().pop();if(last){C.ends[last]=today();save();render(true);toast('Zabilježeno')}},
+  cycEndDate:()=>{const C=S.cycle;C.ends=C.ends||{};const last=C.starts.slice().sort().pop();openForm({title:'Kraj menstruacije',data:{d:today()},fields:[{k:'d',label:'Datum zadnjeg dana',type:'date'}],onSave:v=>{if(!v.d||v.d<last)return toast('Kraj ne može biti prije početka'),false;C.ends[last]=v.d}})},
+  cycEdit:d=>{const C=S.cycle;C.ends=C.ends||{};const old=d.d;openForm({title:'Uredi',data:{s:old,e:C.ends[old]||''},fields:[{k:'s',label:'Početak',type:'date'},{k:'e',label:'Kraj (prazno = još traje)',type:'date'}],
+    onSave:v=>{if(!v.s)return false;if(v.e&&v.e<v.s)return toast('Kraj ne može biti prije početka'),false;C.starts=C.starts.filter(x=>x!==old);delete C.ends[old];if(!C.starts.includes(v.s))C.starts.push(v.s);if(v.e)C.ends[v.s]=v.e},
+    onDelete:()=>{C.starts=C.starts.filter(x=>x!==old);delete C.ends[old]}})},
   cycDel:d=>{if(!confirm('Ukloniti '+fdy(d.d)+'?'))return;S.cycle.starts=S.cycle.starts.filter(x=>x!==d.d);save();render(true)},
   bday:d=>{const b=d.id&&S.bdays.find(x=>x.id===d.id);simpleForm(()=>S.bdays,b,b?'Rođendan':'Novi rođendan',[{k:'name',label:'Ime'},{k:'date',label:'Datum rođenja',type:'date'}],v=>need(v.name,'Upiši ime')&&(v.date?{name:v.name.trim(),date:v.date}:(toast('Upiši datum'),false)))},
   note:d=>{const n=d.id&&S.notes.find(x=>x.id===d.id);simpleForm(()=>S.notes,n,n?'Bilješka':'Nova bilješka',[{k:'title',label:'Naslov'},{k:'text',label:'Tekst',type:'textarea'}],v=>({title:v.title.trim(),text:v.text,date:today()}))},
@@ -1293,7 +1303,7 @@ try{if(S.seededV1&&!S.mig1){S.events.forEach(e=>{if((e.series==='stalni4'||e.ser
 if(!S.seededV1){if(S.demo||(!S.events.length&&!S.clients.length)){if(S.demo){const n=S.settings.name;S=defaults();S.settings.name=n}seedStalni();save()}else{S.seededV1=true;save()}}}catch(e){console.error(e)}
 
 /* ---------- automatsko ažuriranje: kad je na GitHubu nova verzija, app se sam osvježi ---------- */
-const APP_V='20261203211313';
+const APP_V='20261203211449';
 function checkUpdate(){fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():null).then(v=>{v=(v||'').trim();if(v&&v!==APP_V&&!document.querySelector('.ov')&&U.route!=='wk'){const k='nika_upd_'+v;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');location.replace(location.pathname+'?v='+v)}}).catch(()=>{})}
 checkUpdate();document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
 setInterval(()=>{if(!document.querySelector('.ov')&&!document.hidden&&U.route!=='wk')render(true)},60000);
