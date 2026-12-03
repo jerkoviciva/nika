@@ -207,7 +207,7 @@ svg.chart{width:100%;height:auto;display:block}
 .f>span{display:block;font-size:12.5px;color:var(--mut);margin:0 0 5px 4px;font-weight:500}
 .f input,.f select,.f textarea{width:100%;padding:13px 14px;border-radius:14px;border:1px solid #e6dad2;background:#fff;font-size:16px;outline:none;-webkit-appearance:none;appearance:none}
 .f textarea{min-height:110px;resize:vertical}
-.f input[type=range]{padding:0;border:0;background:none;accent-color:var(--wine)}
+.f input[type=range]{padding:0;border:0;background:none;accent-color:var(--wine);-webkit-appearance:auto;appearance:auto;height:32px}
 .f.chk2{display:flex;align-items:center;gap:10px}
 .f.chk2 input{width:22px;height:22px;-webkit-appearance:checkbox;appearance:auto;accent-color:var(--wine)}
 .f.chk2>span{margin:0;font-size:15px;color:var(--ink)}
@@ -344,7 +344,7 @@ function load(){
   for(const k in d) if(S[k]===undefined) S[k]=d[k];
   for(const k in d.settings) if(S.settings[k]===undefined) S.settings[k]=d.settings[k];
   for(const k in d.wedding) if(S.wedding[k]===undefined) S.wedding[k]=d.wedding[k];
-  S.ctrain.forEach(normT);S.mytrain.forEach(normT);
+  S.ctrain.forEach(normT);S.mytrain.forEach(normT);S.goals.forEach(g=>{if(!g.type)g.type='rucno'});
 }
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Spremanje nije uspjelo')}}
 load();
@@ -383,7 +383,17 @@ function txSum(scope,kind,f,t){return sum(S.tx.filter(x=>x.scope===scope&&x.kind
 function incomeOf(scope,f,t){let v=txSum(scope,'prihod',f,t);if(scope==='posao')v+=evIncome(f,t)+cpayIncome(f,t);return v}
 const expOf=(scope,f,t)=>txSum(scope,'rashod',f,t);
 const savedOf=(scope,f,t)=>sum(S.moves.filter(m=>m.from===scope&&inR(m.date,f,t)),m=>num(m.amount));
-const avail=scope=>num(S.settings.start[scope])+incomeOf(scope)-expOf(scope)-savedOf(scope);
+const avail=scope=>num(S.settings.start[scope])+(scope==='osobno'?num(S.settings.start.gotovina):0)+incomeOf(scope)-expOf(scope)-savedOf(scope);
+/* gotovina: koliko je u novčaniku (ostatak raspoloživog je na računu) */
+const termW=()=>S.settings.termWallet||'gotovina';
+function cashBal(){const td=today();
+  return num(S.settings.start.gotovina)
+   +sum(S.tx.filter(x=>x.wallet==='gotovina'&&x.kind==='prihod'),x=>num(x.amount))
+   -sum(S.tx.filter(x=>x.wallet==='gotovina'&&x.kind==='rashod'),x=>num(x.amount))
+   +sum(S.tx.filter(x=>x.kind==='prijenos'),x=>x.dir==='podizanje'?num(x.amount):-num(x.amount))
+   +sum(S.events.filter(e=>evEarns(e)&&e.date<=td&&(e.wallet||termW())==='gotovina'),evPrice)
+   +sum(S.cpay.filter(p=>(p.wallet||termW())==='gotovina'),p=>num(p.amount))
+   -sum(S.moves.filter(m=>m.wallet==='gotovina'),m=>num(m.amount));}
 const availAll=()=>avail('osobno')+avail('posao');
 const accBal=id=>num((S.accounts.find(a=>a.id===id)||{}).start)+sum(S.moves.filter(m=>m.acc===id),m=>num(m.amount));
 const mRange=k=>[k+'-01',k+'-31'];
@@ -695,7 +705,7 @@ function budgetCard(scope){
   <div class="row s"><span class="sp">${lim?`Potrošeno ${eur(sp)} od ${eur(lim)}`:`Potrošeno ${eur(sp)} · postavi cilj potrošnje`}</span><span>${lim?pct+'%':''}</span></div></div></button>`;
 }
 function txRow(x){const isE=x.kind==='rashod';return`<button class="it" data-a="tx" data-id="${x.id}"><span class="icbg" style="${isE?'':'background:#e9ead9;color:var(--olive)'}">${ic(isE?'down':'up',18)}</span>
-  <div class="sp"><div class="t">${esc(x.note||x.category||(isE?'Trošak':'Prihod'))}</div><div class="s">${fd(x.date)} · ${x.scope==='posao'?'Posao':'Osobno'}${x.category&&x.note?' · '+esc(x.category):''}</div></div>
+  <div class="sp"><div class="t">${esc(x.note||x.category||(isE?'Trošak':'Prihod'))}</div><div class="s">${fd(x.date)} · ${x.scope==='posao'?'Posao':'Osobno'}${x.wallet==='gotovina'?' · 💶':''}${x.category&&x.note?' · '+esc(x.category):''}</div></div>
   <span class="amt ${isE?'minus':'plus'}">${isE?'−':'+'}${eur(x.amount)}</span></button>`}
 function accRow(a){const b=accBal(a.id);return`<button class="it" data-a="acc" data-id="${a.id}"><span class="icbg">${ic(a.icon||'piggy',20)}</span><div class="sp"><div class="t">${esc(a.name)}</div>
   ${num(a.goal)?`<div class="bar ok"><i style="width:${Math.min(100,b/num(a.goal)*100)}%"></i></div><div class="s">Cilj ${eur(a.goal)} · ${Math.round(b/num(a.goal)*100)}%</div>`:''}</div><span class="amt">${eur(b)}</span>${ic('fwd',18)}</button>`}
@@ -706,7 +716,9 @@ SCREENS.financije=()=>{
   if(T==='pregled'){
     const inc=incomeOf('osobno',f,t)+incomeOf('posao',f,t),ex=expOf('osobno',f,t)+expOf('posao',f,t);
     b=`<div class="hero"><div class="row"><span>Raspoloživo</span><span class="sp"></span><button data-a="eye" style="color:#fff">${ic(U.show?'eye':'eyeoff',22)}</button></div><div class="big">${money(availAll(),true)}</div>
-      <div class="small" style="opacity:.8;margin-top:4px">Osobno ${money(avail('osobno'),true)} · Posao ${money(avail('posao'),true)}</div></div>
+      <div class="small" style="opacity:.8;margin-top:4px">Osobno ${money(avail('osobno'),true)} · Posao ${money(avail('posao'),true)}</div>
+      <div class="row" style="margin-top:12px;gap:8px"><span class="chip" style="background:rgba(255,255,255,.15);color:#fff">🏦 Račun ${money(availAll()-cashBal(),true)}</span><span class="chip" style="background:rgba(255,255,255,.15);color:#fff">💶 Gotovina ${money(cashBal(),true)}</span></div>
+      <button class="btn" style="margin-top:12px;background:rgba(255,255,255,.14);padding:9px 14px;font-size:13.5px" data-a="cashMove">🏧 Bankomat / uplata gotovine</button></div>
     <div class="sec"><h2 class="sp">Ovaj mjesec</h2><span class="mut small">${cap(mName(k))}</span></div>
     <div class="card two"><div><div class="row mut small">${ic('up',16)} Prihodi</div><div class="v">${eur(inc)}</div></div><div><div class="row mut small">${ic('down',16)} Rashodi</div><div class="v">${eur(ex)}</div></div></div>
     <div class="sec"><h2 class="sp">Budžeti</h2></div><div class="card list">${budgetCard('osobno')}${budgetCard('posao')}</div>
@@ -813,7 +825,7 @@ function clientScreen(c){
     ${c.mode==='mjesecno'?`<div class="row" style="margin-top:6px"><span class="mut sp">Ovaj mjesec</span>${paidM?'<span class="chip green">Plaćeno ✓</span>':'<span class="chip red">Nije plaćeno · rok '+(+c.dueDay||1)+'.</span>'}</div>`:''}
     ${c.note?`<div class="note" style="margin:10px 0 0">${esc(c.note)}</div>`:''}
   </div>
-  <div class="btns">${c.mode==='mjesecno'&&!paidM?`<button class="btn" data-a="payM" data-id="${c.id}">${ic('check',18)} Platila članarinu</button>`:''}
+  <div class="btns">${c.mode==='mjesecno'&&!paidM?`<button class="btn" data-a="due" data-kind="mj" data-id="${c.id}">${ic('check',18)} Platila članarinu</button>`:''}
   <button class="btn olive" data-a="addCT" data-cid="${c.id}">${ic('dumb',18)} Novi trening</button>
   <button class="btn ghost" data-a="addEv" data-cid="${c.id}">${ic('cal',18)} Zakaži termin</button>
   ${c.mode==='mjesecno'?`<button class="btn ghost" data-a="ics" data-id="${c.id}">${ic('bell',18)} Podsjetnik na iPhone</button>`:''}</div>
@@ -828,7 +840,7 @@ function clientScreen(c){
 /* ---------- OSOBNO ---------- */
 SCREENS.osobno=()=>{
   if(U.sub)return(OSUB[U.sub]||(()=>''))();
-  const g=S.goals,pct=g.length?Math.round(sum(g,x=>num(x.progress))/g.length):0,R=32,Cc=2*Math.PI*R;
+  const g=S.goals,pct=g.length?Math.round(sum(g,x=>goalProg(x).pct)/g.length):0,R=32,Cc=2*Math.PI*R;
   const wk=S.todos.slice().sort((a,b)=>a.done-b.done).slice(0,6);
   const tile=(sub,icn,l)=>`<button class="sq" data-a="osub" data-s="${sub}">${ic(icn,30,1.4)}${l}</button>`;
   return topbar('Osobno','Ciljevi • moji treninzi • privatno',`<button class="ibtn" data-a="addTodo">${ic('plus',26,1.5)}</button>`)+`
@@ -840,7 +852,22 @@ SCREENS.osobno=()=>{
 };
 const todoRow=t=>`<button class="todo ${t.done?'done':''}" data-a="todo" data-id="${t.id}"><i>${t.done?ic('check',14,2.5):''}</i><span class="sp">${esc(t.text)}</span>${t.due?`<span class="mut small">${fd(t.due)}</span>`:''}</button>`;
 const OSUB={};
-OSUB.ciljevi=()=>topbar('Moji ciljevi','Za godinu '+new Date().getFullYear())+`<div class="card list">${S.goals.map(x=>`<button class="it" data-a="goal" data-id="${x.id}"><div class="sp"><div class="t">${esc(x.title)}</div><div class="bar ok"><i style="width:${num(x.progress)}%"></i></div><div class="s">${num(x.progress)}%${x.note?' · '+esc(x.note):''}</div></div></button>`).join('')||'<div class="empty">Npr. "50 klijentica", "Ušteda za more 1500 €", "Polumaraton".</div>'}</div><button class="fab" data-a="goal">${ic('plus',28,2)}</button>`;
+/* ciljevi: postotak se računa sam iz podataka u appu */
+const GTYPES=[{v:'stednja',l:'💰 Štednja (prati štedne račune)'},{v:'zarada',l:'📈 Zarada od posla ove godine'},{v:'klijentice',l:'👯 Broj aktivnih klijentica'},{v:'treninzi',l:'💪 Broj mojih treninga ove godine'},{v:'koraci',l:'✅ Koraci (popis stvari za odraditi)'},{v:'broj',l:'🔢 Brojim sama (npr. 12 knjiga)'},{v:'rucno',l:'🎚️ Ručno (sama pomičem postotak)'}];
+function goalProg(g){
+  const y=today().slice(0,4),f=y+'-01-01',t=y+'-12-31',T=num(g.target),fmtN=v=>Math.round(v).toLocaleString('hr-HR');let cur=0,lab='';
+  switch(g.type){
+    case'stednja':cur=g.acc&&g.acc!=='sve'?accBal(g.acc):sum(S.accounts,a=>accBal(a.id));lab=`${eur(cur)} od ${eur(T)}`;break;
+    case'zarada':cur=incomeOf('posao',f,t);lab=`${eur(cur)} od ${eur(T)}`;break;
+    case'klijentice':cur=S.clients.filter(c=>c.active).length;lab=`${cur} od ${fmtN(T)} klijentica`;break;
+    case'treninzi':cur=S.mytrain.filter(x=>x.date>=f&&x.date<=t).length;lab=`${cur} od ${fmtN(T)} treninga`;break;
+    case'koraci':{const st=g.steps||[];cur=st.filter(x=>x.done).length;const n=st.length;return{pct:n?Math.round(cur/n*100):0,lab:`${cur} od ${n} koraka`}}
+    case'broj':cur=num(g.cur);lab=`${fmtN(cur)} od ${fmtN(T)}`;break;
+    default:return{pct:Math.round(num(g.progress)),lab:'ručno'};
+  }
+  return{pct:T?Math.min(100,Math.round(cur/T*100)):0,lab};
+}
+OSUB.ciljevi=()=>topbar('Moji ciljevi','Za godinu '+new Date().getFullYear())+`<div class="card list">${S.goals.map(x=>{const p=goalProg(x);return`<button class="it" data-a="goalOpen" data-id="${x.id}"><div class="sp"><div class="row"><span class="t sp">${esc(x.title)}</span><b>${p.pct}%</b></div><div class="bar ${p.pct>=100?'ok':'ok'}"><i style="width:${p.pct}%"></i></div><div class="s">${p.lab}${p.pct>=100?' · 🎉 ostvareno':''}</div></div></button>`}).join('')||'<div class="empty">Npr. "Uštedjeti 10.000 €", "30 klijentica", "150 treninga". Postotak se puni sam.</div>'}</div><p class="note">Postotak se računa sam: štednja iz štednih računa, zarada iz termina i članarina, klijentice iz popisa, treninzi iz tvojih treninga.</p><button class="fab" data-a="goal">${ic('plus',28,2)}</button>`;
 OSUB.treninzi=()=>{
   const l=S.mytrain.slice().sort((a,b)=>a.date<b.date?1:-1);
   const nth=x=>S.mytrain.filter(y=>mkey(y.date)===mkey(x.date)&&(y.date<x.date||(y.date===x.date&&y.id<=x.id))).length;
@@ -903,7 +930,7 @@ SCREENS.postavke=()=>topbar('Postavke','Profil • cjenik • podaci')+`
 <div class="card list">
 <button class="it" data-a="setName"><span class="icbg">${ic('user',20)}</span><div class="sp"><div class="t">Ime</div><div class="s">${esc(S.settings.name)}</div></div>${ic('fwd',18)}</button>
 <button class="it" data-a="setPrices"><span class="icbg">${ic('coins',20)}</span><div class="sp"><div class="t">Cjenik termina</div><div class="s">${PAID_TYPES.map(t=>TYPES[t].l+' '+eur(S.settings.prices[t])).join(' · ')}</div></div>${ic('fwd',18)}</button>
-<button class="it" data-a="setStart"><span class="icbg">${ic('wallet',20)}</span><div class="sp"><div class="t">Početno stanje</div><div class="s">Osobno ${eur(S.settings.start.osobno)} · Posao ${eur(S.settings.start.posao)} · štednje</div></div>${ic('fwd',18)}</button>
+<button class="it" data-a="setStart"><span class="icbg">${ic('wallet',20)}</span><div class="sp"><div class="t">Početno stanje</div><div class="s">Osobno ${eur(S.settings.start.osobno)} · Posao ${eur(S.settings.start.posao)} · Gotovina ${eur(S.settings.start.gotovina)} · štednje</div></div>${ic('fwd',18)}</button>
 <button class="it" data-a="setCats"><span class="icbg">${ic('list',20)}</span><div class="sp"><div class="t">Kategorije troškova</div><div class="s">${S.settings.cats.osobno.length} osobnih · ${S.settings.cats.posao.length} poslovnih</div></div>${ic('fwd',18)}</button>
 <button class="it" data-a="setAccs"><span class="icbg">${ic('piggy',20)}</span><div class="sp"><div class="t">Štedni računi</div><div class="s">${S.accounts.map(a=>esc(a.name)).join(', ')}</div></div>${ic('fwd',18)}</button>
 </div>
@@ -995,7 +1022,7 @@ function evSheet(id){
   <div class="btns">
    ${e.status!=='otkazan'?`<button class="btn olive" data-a="evMove" data-id="${e.id}">↻ Premjesti samo ovaj</button>`:''}
    ${isWork(e)?`<button class="btn ${e.status==='otkazan'?'olive':'ghost'}" data-a="evCancel" data-id="${e.id}">${e.status==='otkazan'?'Vrati termin':'Otkaži termin'}</button>`:''}
-   ${c&&c.mode==='termin'&&e.status!=='otkazan'?`<button class="btn ${e.paid?'ghost':''}" data-a="evPaid" data-id="${e.id}">${e.paid?'Poništi plaćanje':ic('check',18)+' Plaćeno'}</button>`:''}
+   ${c&&c.mode==='termin'&&e.status!=='otkazan'?(e.paid?`<button class="btn ghost" data-a="evPaid" data-id="${e.id}">Poništi plaćanje (${(e.wallet||termW())==='gotovina'?'💶':'🏦'})</button>`:`<button class="btn" data-a="evPaid" data-id="${e.id}" data-w="gotovina">💶 Platila gotovinom</button><button class="btn" data-a="evPaid" data-id="${e.id}" data-w="racun">🏦 Na račun</button>`):''}
    ${c&&e.status!=='otkazan'?`<button class="btn olive" data-a="wkFromEv" data-id="${e.id}">${ic('dumb',18)} Upiši trening</button>`:''}
    ${c?`<button class="btn ghost" data-a="client" data-id="${c.id}">Profil</button>`:''}
    <button class="btn ghost" data-a="evEdit" data-id="${e.id}">${ic('edit',18)} Uredi</button>
@@ -1005,7 +1032,7 @@ function evSheet(id){
 
 /* ---------- forme: financije ---------- */
 function txForm(x,kind){
-  const isNew=!x;x=x||{kind,scope:'osobno',date:today(),amount:'',category:'',note:''};
+  const isNew=!x;x=x||{kind,scope:'osobno',date:today(),amount:'',category:'',note:'',wallet:'racun'};
   const catOpts=sc=>S.settings.cats[sc].map(c=>({v:c,l:c}));
   openForm({title:(x.kind==='prihod'?'Prihod':'Trošak')+(isNew?'':' · uredi'),data:{...x,cat_o:x.scope==='osobno'?x.category:'',cat_p:x.scope==='posao'?x.category:''},
     fields:[
@@ -1014,11 +1041,12 @@ function txForm(x,kind){
       {k:'scope',label:'Budžet',type:'select',options:[{v:'osobno',l:'Osobni'},{v:'posao',l:'Poslovni'}]},
       {k:'cat_o',label:'Kategorija',type:'select',options:catOpts('osobno'),when:v=>v.kind==='rashod'&&v.scope==='osobno'},
       {k:'cat_p',label:'Kategorija',type:'select',options:catOpts('posao'),when:v=>v.kind==='rashod'&&v.scope==='posao'},
+      {k:'wallet',label:'Plaćeno',type:'select',options:[{v:'racun',l:'🏦 S računa / karticom'},{v:'gotovina',l:'💶 Gotovinom'}]},
       {k:'note',label:'Opis',ph:x.kind==='prihod'?'npr. plaća, dodatni posao':'npr. Konzum, gorivo'},
       {k:'date',label:'Datum',type:'date'}],
     onSave:v=>{
       if(num(v.amount)<=0)return toast('Upiši iznos'),false;
-      const o={kind:v.kind,scope:v.scope,amount:num(v.amount),date:v.date||today(),note:v.note.trim(),category:v.kind==='rashod'?(v.scope==='osobno'?v.cat_o:v.cat_p):''};
+      const o={kind:v.kind,scope:v.scope,wallet:v.wallet,amount:num(v.amount),date:v.date||today(),note:v.note.trim(),category:v.kind==='rashod'?(v.scope==='osobno'?v.cat_o:v.cat_p):''};
       if(isNew)S.tx.push({id:uid(),...o});else Object.assign(S.tx.find(t=>t.id===x.id),o);
     },onDelete:isNew?null:()=>{S.tx=S.tx.filter(t=>t.id!==x.id)}});
 }
@@ -1029,9 +1057,10 @@ function moveForm(dir,accId,m){
       {k:'acc',label:'Račun',type:'select',options:S.accounts.map(a=>({v:a.id,l:a.name}))},
       {k:'amount',label:'Iznos (€)',type:'number'},
       {k:'from',label:'Iz / u budžet',type:'select',options:[{v:'osobno',l:'Osobni'},{v:'posao',l:'Poslovni'}]},
+      {k:'wallet',label:'Novac',type:'select',options:[{v:'racun',l:'🏦 Račun'},{v:'gotovina',l:'💶 Gotovina'}]},
       {k:'date',label:'Datum',type:'date'}],
     onSave:v=>{if(num(v.amount)<=0)return toast('Upiši iznos'),false;
-      const o={acc:v.acc,from:v.from,date:v.date||today(),amount:(v.dir==='out'?-1:1)*num(v.amount)};
+      const o={acc:v.acc,from:v.from,wallet:v.wallet,date:v.date||today(),amount:(v.dir==='out'?-1:1)*num(v.amount)};
       if(isNew)S.moves.push({id:uid(),...o});else Object.assign(S.moves.find(x=>x.id===m.id),o)},
     onDelete:isNew?null:()=>{S.moves=S.moves.filter(x=>x.id!==m.id)}});
 }
@@ -1101,7 +1130,7 @@ function demo(){
   d.settings.limits.osobno={'Hrana':250,'Izlasci':80,'Odjeća':60,'Ljepota i zdravlje':60};
   d.accounts[1].goal=1500;d.accounts[4].goal=8000;
   d.todos=[{id:uid(),text:'Pošalji plan prehrane',done:false},{id:uid(),text:'Provjeri članarine',done:false},{id:uid(),text:'Nazovi cvjećarnu',done:false},{id:uid(),text:'Odradi 2 treninga',done:true}];
-  d.goals=[{id:uid(),title:'30 stalnih klijentica',progress:60},{id:uid(),title:'Uštedjeti za vjenčanje',progress:45},{id:uid(),title:'Novi certifikat',progress:20}];
+  d.goals=[{id:uid(),title:'30 stalnih klijentica',type:'klijentice',target:30},{id:uid(),title:'Uštedjeti za vjenčanje',type:'stednja',acc:'a5',target:8000},{id:uid(),title:'Novi certifikat',type:'koraci',steps:[{t:'Upisati tečaj',done:true},{t:'Položiti ispit',done:false},{t:'Dobiti certifikat',done:false}]},{id:uid(),title:'150 treninga',type:'treninzi',target:150}];
   d.bdays=[{id:uid(),name:'Mama',date:'1970-'+addDays(td,4).slice(5)},{id:uid(),name:'Ana J.',date:'1996-'+addDays(td,40).slice(5)}];
   [[-26,'Čučanj 4x8 50kg\nHip thrust 4x10 80kg\nVeslanje 3x12 30kg'],[-19,'Čučanj 4x8 52.5kg\nHip thrust 4x10 85kg'],[-12,'Čučanj 4x8 55kg\nHip thrust 4x10 90kg\nVeslanje 3x12 32kg'],[-5,'Čučanj 4x6 57.5kg\nHip thrust 4x10 95kg'],[-1,'Čučanj 4x6 60kg\nHip thrust 4x8 100kg']].forEach(([o,t])=>d.mytrain.push({id:uid(),date:addDays(td,o),text:t,note:''}));
   [[-21,'Čučanj 3x10 30kg\nIskorak 3x10 8kg'],[-14,'Čučanj 3x10 32.5kg\nIskorak 3x10 10kg'],[-7,'Čučanj 3x10 35kg\nIskorak 3x12 10kg'],[-2,'Čučanj 3x10 37.5kg\nIskorak 3x12 12kg']].forEach(([o,t])=>d.ctrain.push({id:uid(),clientId:'c0',date:addDays(td,o),text:t,note:''}));
@@ -1131,7 +1160,7 @@ const A={
     onSave:v=>{if(!v.date||!v.start)return toast('Upiši datum i vrijeme'),false;if(!e.moved){e.origDate=e.date;e.origStart=e.start}e.date=v.date;e.start=v.start;e.end=v.end>v.start?v.end:fromMin(toMin(v.start)+60);e.moved=true;U.cal.sel=v.date;toast('Termin premješten')}})},
   evEdit:d=>evForm(S.events.find(e=>e.id===d.id)),
   evCancel:d=>{const e=S.events.find(x=>x.id===d.id);e.status=e.status==='otkazan'?'':'otkazan';save();closeSheet();render(true);toast(e.status?'Termin otkazan':'Termin vraćen')},
-  evPaid:d=>{const e=S.events.find(x=>x.id===d.id);e.paid=!e.paid;save();closeSheet();render(true)},
+  evPaid:d=>{const e=S.events.find(x=>x.id===d.id);e.paid=!e.paid;if(e.paid)e.wallet=d.w||termW();else delete e.wallet;save();closeSheet();render(true);if(e.paid)toast('Plaćeno '+(e.wallet==='gotovina'?'gotovinom 💶':'na račun 🏦'))},
   evDel:d=>{const e=S.events.find(x=>x.id===d.id);
     if(e.series&&S.events.filter(x=>x.series===e.series).length>1){
       openSheet(`<h3>Obrisati termin?</h3><div class="btns"><button class="btn block" data-a="evDelOne" data-id="${e.id}">Samo ovaj</button><button class="btn ghost block" data-a="evDelSeries" data-id="${e.id}">Ovaj i sve sljedeće</button></div>`);return}
@@ -1139,10 +1168,11 @@ const A={
   evDelOne:d=>{S.events=S.events.filter(x=>x.id!==d.id);save();closeSheet();render(true)},
   evDelSeries:d=>{const e=S.events.find(x=>x.id===d.id);S.events=S.events.filter(x=>!(x.series===e.series&&x.date>=e.date));save();closeSheet();render(true)},
   due:d=>{
-    if(d.kind==='ev'){const e=S.events.find(x=>x.id===d.id);openSheet(`<h3>${esc(evTitle(e))} · ${eur(evPrice(e))}</h3><p class="mut">Termin ${fdl(e.date)} u ${e.start}</p><div class="btns"><button class="btn block" data-a="evPaid" data-id="${e.id}">${ic('check',18)} Označi plaćeno</button><button class="btn ghost block" data-a="ev" data-id="${e.id}">Detalji termina</button></div>`)}
-    else{const c=client(d.id);openSheet(`<h3>${esc(c.name)} · članarina ${eur(c.amount)}</h3><p class="mut">Rok: ${+c.dueDay||1}. u mjesecu</p><div class="btns"><button class="btn block" data-a="payM" data-id="${c.id}">${ic('check',18)} Platila članarinu</button><button class="btn ghost block" data-a="client" data-id="${c.id}">Profil klijentice</button></div>`)}
+    if(d.kind==='ev'){const e=S.events.find(x=>x.id===d.id);openSheet(`<h3>${esc(evTitle(e))} · ${eur(evPrice(e))}</h3><p class="mut">Termin ${fdl(e.date)} u ${e.start}</p><div class="btns"><button class="btn block" data-a="evPaid" data-id="${e.id}" data-w="gotovina">💶 Platila gotovinom</button><button class="btn block" data-a="evPaid" data-id="${e.id}" data-w="racun">🏦 Platila na račun</button><button class="btn ghost block" data-a="ev" data-id="${e.id}">Detalji termina</button></div>`)}
+    else{const c=client(d.id);openSheet(`<h3>${esc(c.name)} · članarina ${eur(c.amount)}</h3><p class="mut">Rok: ${+c.dueDay||1}. u mjesecu</p><div class="btns"><button class="btn block" data-a="payM" data-id="${c.id}" data-w="gotovina">💶 Platila gotovinom</button><button class="btn block" data-a="payM" data-id="${c.id}" data-w="racun">🏦 Platila na račun</button><button class="btn ghost block" data-a="client" data-id="${c.id}">Profil klijentice</button></div>`)}
   },
-  payM:d=>{const c=client(d.id),mk=mkey(today());if(!S.cpay.some(p=>p.clientId===c.id&&p.month===mk))S.cpay.push({id:uid(),clientId:c.id,month:mk,date:today(),amount:num(c.amount)});save();closeSheet();toast('Članarina zabilježena: '+eur(c.amount));render(true)},
+  payM:d=>{const c=client(d.id),mk=mkey(today());if(!S.cpay.some(p=>p.clientId===c.id&&p.month===mk))S.cpay.push({id:uid(),clientId:c.id,month:mk,date:today(),amount:num(c.amount),wallet:d.w||termW()});save();closeSheet();toast('Članarina zabilježena: '+eur(c.amount));render(true)},
+  cashMove:()=>openForm({title:'Gotovina ↔ račun',data:{dir:'podizanje',amount:'',date:today()},fields:[{k:'dir',label:'Što',type:'select',options:[{v:'podizanje',l:'🏧 Podigla gotovinu (račun → gotovina)'},{v:'uplata',l:'🏦 Uplatila gotovinu na račun'}]},{k:'amount',label:'Iznos (€)',type:'number'},{k:'date',label:'Datum',type:'date'}],onSave:v=>{if(num(v.amount)<=0)return toast('Upiši iznos'),false;S.tx.push({id:uid(),kind:'prijenos',dir:v.dir,amount:num(v.amount),date:v.date||today(),scope:'osobno'})}}),
   report:()=>{S.reportSeen=prevMonth();save();U.fin='izvjestaj';U.sub=prevMonth();go('financije',{sub:prevMonth()})},
   todo:d=>{const t=S.todos.find(x=>x.id===d.id);if(U.route==='osobno'&&U.sub==='todo'&&t.done===false){}t.done=!t.done;save();render(true)},
   addTodo:()=>simpleForm(()=>S.todos,null,'Novi zadatak',[{k:'text',label:'Zadatak'},{k:'due',label:'Rok (nije obavezno)',type:'date'}],v=>need(v.text,'Upiši zadatak')&&{text:v.text.trim(),due:v.due,done:false}),
@@ -1189,7 +1219,27 @@ const A={
   addProg:()=>A.prog({}),
   prog:d=>{const p=d.id&&S.programs.find(x=>x.id===d.id);simpleForm(()=>S.programs,p,p?'Program':'Novi program',[{k:'name',label:'Naziv',ph:'npr. Full body A'},{k:'text',label:'Vježbe (jedna po retku)',type:'textarea'}],v=>need(v.name,'Upiši naziv')&&{name:v.name.trim(),text:v.text})},
   osub:d=>go('osobno',{sub:d.s}),
-  goal:d=>{const g=d.id&&S.goals.find(x=>x.id===d.id);simpleForm(()=>S.goals,g,g?'Cilj':'Novi cilj',[{k:'title',label:'Cilj'},{k:'progress',label:'Napredak',type:'range'},{k:'note',label:'Bilješka'}],v=>need(v.title,'Upiši cilj')&&{title:v.title.trim(),progress:num(v.progress),note:v.note})},
+  goal:d=>{const g=d.id&&S.goals.find(x=>x.id===d.id);
+    simpleForm(()=>S.goals,g,g?'Uredi cilj':'Novi cilj',[
+      {k:'title',label:'Cilj',ph:'npr. Uštedjeti 10.000 €'},
+      {k:'type',label:'Kako se mjeri napredak',type:'select',options:GTYPES},
+      {k:'acc',label:'Koja štednja',type:'select',options:[{v:'sve',l:'Sve štednje zajedno'},...S.accounts.map(a=>({v:a.id,l:a.name}))],when:v=>v.type==='stednja'},
+      {k:'target',label:'Cilj (broj ili €)',type:'number',ph:'npr. 10000',when:v=>!['koraci','rucno'].includes(v.type)},
+      {k:'cur',label:'Trenutno',type:'number',when:v=>v.type==='broj'},
+      {k:'stepsText',label:'Koraci (jedan po retku)',type:'textarea',ph:'Upisati tečaj\nPoložiti ispit\nDobiti certifikat',when:v=>v.type==='koraci'},
+      {k:'progress',label:'Napredak',type:'range',when:v=>v.type==='rucno'}],
+      v=>{if(!need(v.title,'Upiši cilj'))return false;const old=(g&&g.steps)||[];
+        const steps=v.stepsText.split('\n').map(x=>x.trim()).filter(Boolean).map(t=>({t,done:!!(old.find(o=>o.t===t)||{}).done}));
+        return{title:v.title.trim(),type:v.type,acc:v.acc,target:num(v.target),cur:num(v.cur),steps,progress:num(v.progress)}});
+    const ta=document.querySelector('.ov textarea[name=stepsText]');if(ta&&g&&g.steps)ta.value=g.steps.map(x=>x.t).join('\n');
+    if(!g){const sel=document.querySelector('.ov select[name=type]');if(sel){sel.value='stednja';sel.dispatchEvent(new Event('change',{bubbles:true}))}}},
+  goalOpen:d=>{const g=S.goals.find(x=>x.id===d.id),p=goalProg(g);
+    openSheet(`<h3>${esc(g.title)}</h3><div class="count"><div class="n">${p.pct}%</div><div class="mut" style="margin-top:6px">${p.lab}</div><div class="bar ok" style="margin-top:12px"><i style="width:${p.pct}%"></i></div></div>
+    ${g.type==='koraci'?`<div class="card" style="margin-top:12px">${(g.steps||[]).map((x,i)=>`<button class="todo ${x.done?'done':''}" data-a="goalStep" data-id="${g.id}" data-i="${i}"><i>${x.done?ic('check',14,2.5):''}</i><span class="sp">${esc(x.t)}</span></button>`).join('')||'<div class="empty">Dodaj korake u Uredi.</div>'}</div>`:''}
+    ${g.type==='broj'?`<div class="btns" style="justify-content:center"><button class="btn ghost" data-a="goalCnt" data-id="${g.id}" data-n="-1">− 1</button><button class="btn olive" data-a="goalCnt" data-id="${g.id}" data-n="1">+ 1</button></div>`:''}
+    <div class="btns"><button class="btn ghost block" data-a="goal" data-id="${g.id}">${ic('edit',18)} Uredi cilj</button></div>`)},
+  goalStep:d=>{const g=S.goals.find(x=>x.id===d.id);g.steps[+d.i].done=!g.steps[+d.i].done;save();render(true);A.goalOpen({id:g.id})},
+  goalCnt:d=>{const g=S.goals.find(x=>x.id===d.id);g.cur=Math.max(0,num(g.cur)+ +d.n);save();render(true);A.goalOpen({id:g.id})},
   mt:()=>wkStart('mytrain','',today()),
   cyc:()=>{if(!S.cycle.starts.includes(today()))S.cycle.starts.push(today());save();render(true)},
   cycDate:()=>openForm({title:'Početak ciklusa',data:{d:today()},fields:[{k:'d',label:'Datum',type:'date'}],onSave:v=>{if(v.d&&!S.cycle.starts.includes(v.d))S.cycle.starts.push(v.d)}}),
@@ -1207,9 +1257,9 @@ const A={
   wv:d=>{const x=d.id&&S.wedding.vendors.find(y=>y.id===d.id);simpleForm(()=>S.wedding.vendors,x,'Dobavljač',[{k:'name',label:'Naziv'},{k:'kind',label:'Vrsta',ph:'sala, fotograf, bend…'},{k:'contact',label:'Kontakt'},{k:'price',label:'Cijena (€)',type:'number'},{k:'note',label:'Bilješka',type:'textarea'}],v=>need(v.name,'Upiši naziv')&&{name:v.name.trim(),kind:v.kind,contact:v.contact,price:num(v.price),note:v.note})},
   setName:()=>openForm({title:'Ime',data:{n:S.settings.name},fields:[{k:'n',label:'Ime na početnom zaslonu'}],onSave:v=>{S.settings.name=v.n.trim()||'Nika'}}),
   setPrices:()=>openForm({title:'Cjenik termina',data:S.settings.prices,fields:[...PAID_TYPES.map(t=>({k:t,label:TYPES[t].l+' (€ po terminu)',type:'number'})),{type:'html',html:'<p class="note">Promjena cjenika mijenja zaradu svih termina koji nemaju upisanu svoju cijenu, i unazad.</p>'}],onSave:v=>{PAID_TYPES.forEach(t=>S.settings.prices[t]=num(v[t]))}}),
-  setup:()=>{const f=[{type:'html',html:'<p class="note" style="margin-top:0">Upiši stanje kakvo je danas. Sve što dalje upisuješ (zarada, troškovi, termini) računa se od ovoga.</p>'},{k:'osobno',label:'Osobni račun: koliko imaš sad (€)',type:'number'},{k:'posao',label:'Poslovni račun / novac od posla (€)',type:'number'},{type:'html',html:'<div class="caps mut" style="margin:14px 4px 8px">Štednje: koliko je već uštedjeno</div>'},...S.accounts.map(a=>({k:'acc_'+a.id,label:a.name+' (€)',type:'number'}))];
-    const data={osobno:S.settings.start.osobno||'',posao:S.settings.start.posao||''};S.accounts.forEach(a=>data['acc_'+a.id]=a.start||'');
-    openForm({title:'Početno stanje',data,fields:f,onSave:v=>{S.settings.start={osobno:num(v.osobno),posao:num(v.posao)};S.accounts.forEach(a=>a.start=num(v['acc_'+a.id]));S.setupDone=true;S.demo=false}})},
+  setup:()=>{const f=[{type:'html',html:'<p class="note" style="margin-top:0">Upiši stanje kakvo je danas. Sve što dalje upisuješ (zarada, troškovi, termini) računa se od ovoga.</p>'},{k:'osobno',label:'Osobni račun: koliko imaš sad (€)',type:'number'},{k:'posao',label:'Poslovni račun / novac od posla (€)',type:'number'},{k:'gotovina',label:'💶 Gotovina (novčanik, kod kuće) (€)',type:'number'},{k:'termWallet',label:'Klijentice ti najčešće plaćaju',type:'select',options:[{v:'gotovina',l:'💶 Gotovinom'},{v:'racun',l:'🏦 Na račun'}]},{type:'html',html:'<div class="caps mut" style="margin:14px 4px 8px">Štednje: koliko je već uštedjeno</div>'},...S.accounts.map(a=>({k:'acc_'+a.id,label:a.name+' (€)',type:'number'}))];
+    const data={osobno:S.settings.start.osobno||'',posao:S.settings.start.posao||'',gotovina:S.settings.start.gotovina||'',termWallet:termW()};S.accounts.forEach(a=>data['acc_'+a.id]=a.start||'');
+    openForm({title:'Početno stanje',data,fields:f,onSave:v=>{S.settings.start={osobno:num(v.osobno),posao:num(v.posao),gotovina:num(v.gotovina)};S.settings.termWallet=v.termWallet;S.accounts.forEach(a=>a.start=num(v['acc_'+a.id]));S.setupDone=true;S.demo=false}})},
   setStart:()=>A.setup(),
   setStartOld:()=>openForm({title:'Početno stanje',data:S.settings.start,fields:[{k:'osobno',label:'Osobno (€): koliko imaš sad',type:'number'},{k:'posao',label:'Posao (€)',type:'number'}],onSave:v=>{S.settings.start={osobno:num(v.osobno),posao:num(v.posao)}}}),
   setCats:()=>openForm({title:'Kategorije troškova',data:{o:S.settings.cats.osobno.join('\n'),p:S.settings.cats.posao.join('\n')},fields:[{k:'o',label:'Osobne (jedna po retku)',type:'textarea'},{k:'p',label:'Poslovne (jedna po retku)',type:'textarea'}],onSave:v=>{const sp=t=>[...new Set(t.split('\n').map(x=>x.trim()).filter(Boolean))];S.settings.cats.osobno=sp(v.o).length?sp(v.o):['Ostalo'];S.settings.cats.posao=sp(v.p).length?sp(v.p):['Ostalo']}}),
@@ -1243,7 +1293,7 @@ try{if(S.seededV1&&!S.mig1){S.events.forEach(e=>{if((e.series==='stalni4'||e.ser
 if(!S.seededV1){if(S.demo||(!S.events.length&&!S.clients.length)){if(S.demo){const n=S.settings.name;S=defaults();S.settings.name=n}seedStalni();save()}else{S.seededV1=true;save()}}}catch(e){console.error(e)}
 
 /* ---------- automatsko ažuriranje: kad je na GitHubu nova verzija, app se sam osvježi ---------- */
-const APP_V='20261203210045';
+const APP_V='20261203211313';
 function checkUpdate(){fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():null).then(v=>{v=(v||'').trim();if(v&&v!==APP_V&&!document.querySelector('.ov')&&U.route!=='wk'){const k='nika_upd_'+v;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');location.replace(location.pathname+'?v='+v)}}).catch(()=>{})}
 checkUpdate();document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
 setInterval(()=>{if(!document.querySelector('.ov')&&!document.hidden&&U.route!=='wk')render(true)},60000);
