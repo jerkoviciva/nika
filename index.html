@@ -8,6 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Nika.">
 <meta name="theme-color" content="#fbf4f0">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="manifest" href="manifest.json">
 <title>Nika.</title>
@@ -1240,6 +1241,11 @@ document.addEventListener('change',ev=>{
 /* osvježi svake minute (sat, "dolazi") */
 try{if(S.seededV1&&!S.mig1){S.events.forEach(e=>{if((e.series==='stalni4'||e.series==='stalni5')&&e.start==='16:00'&&!e.moved){e.start='15:30';e.end='16:30'}})}S.mig1=true;if(S.seededV1&&!S.demo&&!S.mig2){seedStalni()}S.mig2=true;save();
 if(!S.seededV1){if(S.demo||(!S.events.length&&!S.clients.length)){if(S.demo){const n=S.settings.name;S=defaults();S.settings.name=n}seedStalni();save()}else{S.seededV1=true;save()}}}catch(e){console.error(e)}
+
+/* ---------- automatsko ažuriranje: kad je na GitHubu nova verzija, app se sam osvježi ---------- */
+const APP_V='20261203210045';
+function checkUpdate(){fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():null).then(v=>{v=(v||'').trim();if(v&&v!==APP_V&&!document.querySelector('.ov')&&U.route!=='wk'){const k='nika_upd_'+v;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');location.replace(location.pathname+'?v='+v)}}).catch(()=>{})}
+checkUpdate();document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
 setInterval(()=>{if(!document.querySelector('.ov')&&!document.hidden&&U.route!=='wk')render(true)},60000);
 render();
 </script>
