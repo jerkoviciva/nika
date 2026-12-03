@@ -579,7 +579,7 @@ const STALNI=[ // [dan 0=pon, od, do, vrsta, klijentica ili naziv]
  [4,'18:00','19:00','grupa','#Grupa'],[4,'19:00','20:00','grupa','#Grupa'],[4,'20:00','21:00','grupa','#Grupa']];
 function seedStalni(){
   const cl={};
-  [['Natalija','termin',0],['Ana','termin',0],['Iva J.','mjesecno',160]].forEach(([n,m,a])=>{
+  [['Natalija','termin',0],['Ana','mjesecno',160],['Iva J.','mjesecno',160]].forEach(([n,m,a])=>{
     let c=S.clients.find(x=>x.name===n);
     if(!c){c={id:uid(),name:n,phone:'',mode:m,amount:a,dueDay:1,active:true,note:'',start:today()};S.clients.push(c)}
     cl[n]=c.id});
@@ -1377,11 +1377,11 @@ document.addEventListener('change',ev=>{
   if(a==='pe'||a==='cpe'||a==='mpe'){U.prog.ex=v;render(true)}
 });
 /* osvježi svake minute (sat, "dolazi") */
-try{if(S.seededV1&&!S.mig1){S.events.forEach(e=>{if((e.series==='stalni4'||e.series==='stalni5')&&e.start==='16:00'&&!e.moved){e.start='15:30';e.end='16:30'}})}S.mig1=true;if(S.seededV1&&!S.demo&&!S.mig2){seedStalni()}S.mig2=true;save();
+try{if(S.seededV1&&!S.mig1){S.events.forEach(e=>{if((e.series==='stalni4'||e.series==='stalni5')&&e.start==='16:00'&&!e.moved){e.start='15:30';e.end='16:30'}})}S.mig1=true;if(!S.mig4&&!S.demo){const an=S.clients.find(c=>c.name==='Ana');if(an&&an.mode==='termin'){an.mode='mjesecno';an.item='';an.amount=160;an.dueDay=an.dueDay||1;an.start=today()}}S.mig4=true;if(S.seededV1&&!S.demo&&!S.mig2){seedStalni()}S.mig2=true;save();
 if(!S.seededV1){if(S.demo||(!S.events.length&&!S.clients.length)){if(S.demo){const n=S.settings.name;S=defaults();S.settings.name=n}seedStalni();save()}else{S.seededV1=true;save()}}}catch(e){console.error(e)}
 
 /* ---------- automatsko ažuriranje: kad je na GitHubu nova verzija, app se sam osvježi ---------- */
-const APP_V='20261203212158';
+const APP_V='20261203212311';
 function checkUpdate(){fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():null).then(v=>{v=(v||'').trim();if(v&&v!==APP_V&&!document.querySelector('.ov')&&U.route!=='wk'){const k='nika_upd_'+v;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');location.replace(location.pathname+'?v='+v)}}).catch(()=>{})}
 checkUpdate();document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
 setInterval(()=>{if(!document.querySelector('.ov')&&!document.hidden&&U.route!=='wk')render(true)},60000);
