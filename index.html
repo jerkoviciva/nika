@@ -163,6 +163,7 @@ svg.chart{width:100%;height:auto;display:block}
 .grid{position:relative;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:100% 46px,calc(100%/7) 100%;border-right:1px solid var(--line)}
 .ev{position:absolute;border-radius:7px;color:#fff;font-size:11px;font-weight:600;padding:3px 4px;overflow:hidden;line-height:1.2;text-align:left;word-break:break-word;border:1px solid rgba(255,255,255,.6)}
 .ev.otk{opacity:.4;text-decoration:line-through}
+.ev.moved{border:1.5px dashed #fff}
 .ev.paid::after{content:'✓';position:absolute;right:3px;bottom:2px;font-size:10px}
 .nowline{position:absolute;left:0;right:0;height:2px;background:var(--dot);z-index:2}
 .daybar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-radius:24px 24px 0 0;box-shadow:0 -6px 24px rgba(80,40,20,.08);padding:16px 22px calc(var(--safe-b) + 16px);display:flex;align-items:center;z-index:15;max-width:520px;margin:0 auto}
@@ -421,7 +422,7 @@ const SEED_START='2026-12-07',SEED_UNTIL='2027-06-30';
 const STALNI=[ // [dan 0=pon, od, do, vrsta, klijentica ili naziv]
  [0,'11:00','12:00','individualni','Natalija'],[2,'11:00','12:00','individualni','Natalija'],
  [1,'15:00','16:00','individualni','Ana'],[3,'15:00','16:00','individualni','Ana'],
- [0,'16:00','17:00','individualni','Iva J.'],[4,'16:00','17:00','individualni','Iva J.'],
+ [0,'15:30','16:30','individualni','Iva J.'],[4,'15:30','16:30','individualni','Iva J.'],
  [1,'16:00','17:00','cetvorka','#Četvorka'],[3,'16:00','17:00','cetvorka','#Četvorka'],
  [3,'11:15','12:15','masaza','#Baka masaža'],
  [0,'17:00','18:00','grupa','#Grupa'],[0,'18:00','19:00','grupa','#Grupa'],[0,'19:00','20:00','grupa','#Grupa'],[0,'20:00','21:00','grupa','#Grupa'],
@@ -538,7 +539,7 @@ SCREENS.kalendar=()=>{
     days.forEach((d,di)=>{layout(dayEvents(d)).forEach(e=>{
       const top=Math.max(0,(toMin(e.start)-H0*60)/60*H),h=Math.max(18,(toMin(e.end)-toMin(e.start))/60*H-2);
       const w=100/7/e._n,left=di*100/7+e._l*w;
-      evs+=`<button class="ev ${e.status==='otkazan'?'otk':''} ${e.paid?'paid':''}" style="top:${top}px;height:${h}px;left:calc(${left}% + 1px);width:calc(${w}% - 2px);background:${TYPES[e.type]?.c||'#777'}" data-a="ev" data-id="${e.id}">${esc(evTitle(e))}</button>`;
+      evs+=`<button class="ev ${e.status==='otkazan'?'otk':''} ${e.paid?'paid':''} ${e.moved?'moved':''}" style="top:${top}px;height:${h}px;left:calc(${left}% + 1px);width:calc(${w}% - 2px);background:${TYPES[e.type]?.c||'#777'}" data-a="ev" data-id="${e.id}">${esc(evTitle(e))}</button>`;
     })});
     let nl='';const di=days.indexOf(td);if(di>=0){const m=toMin(nowHM());if(m>=H0*60&&m<=H1*60)nl=`<div class="nowline" style="top:${(m-H0*60)/60*H}px;left:${di*100/7}%;width:${100/7}%"></div>`}
     body=head+`<div class="wk"><div class="hrs">${[...Array(H1-H0)].map((_,i)=>`<div>${pad(H0+i)}:00</div>`).join('')}</div>
@@ -550,7 +551,7 @@ SCREENS.kalendar=()=>{
     ${b.map(x=>`<div class="chip" style="margin-bottom:8px">🎂 Rođendan: ${esc(x.name)}</div>`).join(' ')}
     <div class="card">${evs.length?evs.map(e=>`<button class="dayev" data-a="ev" data-id="${e.id}"><span class="clr" style="background:${TYPES[e.type]?.c}"></span>
       <div style="width:52px"><b>${e.start}</b><div class="s small mut">${e.end}</div></div>
-      <div class="sp"><div class="t" style="font-weight:600;${e.status==='otkazan'?'text-decoration:line-through;color:var(--mut)':''}">${esc(evTitle(e))}</div><div class="small mut">${TYPES[e.type]?.l||''}${e.status==='otkazan'?' · otkazan':''}${e.paid?' · plaćeno ✓':''}</div></div>
+      <div class="sp"><div class="t" style="font-weight:600;${e.status==='otkazan'?'text-decoration:line-through;color:var(--mut)':''}">${esc(evTitle(e))}</div><div class="small mut">${TYPES[e.type]?.l||''}${e.status==='otkazan'?' · otkazan':''}${e.moved?' · premješten':''}${e.paid?' · plaćeno ✓':''}</div></div>
       <div class="amt">${evEarns(e)?eur(evPrice(e)):''}</div></button>`).join(''):'<div class="empty">Nema termina ovaj dan.</div>'}</div>`;
   }else{
     const k=mkey(sel),first=k+'-01',start=mondayOf(first);title=MJ[+k.slice(5)-1];
@@ -872,6 +873,7 @@ function evForm(e,preset={}){
       {k:'date',label:'Datum',type:'date'},
       {row:[{k:'start',label:'Od',type:'time'},{k:'end',label:'Do',type:'time'}]},
       {k:'price',label:'Cijena (prazno = iz cjenika)',type:'number',ph:'iz cjenika',when:v=>v.type!=='privatno'},
+      ...(!isNew&&e.series&&S.events.filter(x=>x.series===e.series).length>1?[{k:'scope',label:'Promjena vrijedi za',type:'select',options:[{v:'one',l:'Samo ovaj termin'},{v:'next',l:'Ovaj i sve sljedeće (trajna promjena)'}]}]:[]),
       ...(isNew?[{k:'repeat',label:'Ponavljanje',type:'select',options:[{v:'ne',l:'Ne ponavlja se'},{v:'tjedno',l:'Svaki tjedan'},{v:'2tjedna',l:'Svaka 2 tjedna'}]},{k:'until',label:'Ponavljaj do',type:'date',when:v=>v.repeat!=='ne'}]:[])
     ],
     onSave:v=>{
@@ -883,7 +885,8 @@ function evForm(e,preset={}){
         const step=v.repeat==='tjedno'?7:v.repeat==='2tjedna'?14:0,series=step?uid():'';let d=v.date,n=0;
         do{S.events.push({id:uid(),...base,date:d,status:'',paid:false,series});d=addDays(d,step);n++}while(step&&d<=v.until&&n<200);
         if(n>1)toast(`Dodano ${n} termina`);
-      }else Object.assign(S.events.find(x=>x.id===e.id),base,{date:v.date});
+      }else if(v.scope==='next'){const shift=diffDays(e.date,v.date);S.events.filter(x=>x.series===e.series&&x.date>=e.date&&!x.moved).forEach(x=>Object.assign(x,base,{date:addDays(x.date,shift)}));toast('Promijenjeni su i svi sljedeći termini')}
+      else Object.assign(S.events.find(x=>x.id===e.id),base,{date:v.date});
       U.cal.sel=v.date;
     }});
 }
@@ -895,8 +898,10 @@ function evSheet(id){
    <div class="row" style="margin-top:6px"><span class="sp mut">Vrsta</span><b>${TYPES[e.type]?.l}</b></div>
    ${isWork(e)?`<div class="row" style="margin-top:6px"><span class="sp mut">Zarada</span><b>${evEarns(e)?eur(evPrice(e)):c&&c.mode==='mjesecno'?'u članarini':'—'}</b></div>`:''}
    ${e.status==='otkazan'?'<div style="margin-top:8px"><span class="chip red">Otkazan, ne broji se u zaradu</span></div>':''}
+   ${e.moved?`<div style="margin-top:8px"><span class="chip">Premješten${e.origDate?' (bio '+fd(e.origDate)+', '+e.origStart+')':''}</span></div>`:''}
   </div>
   <div class="btns">
+   ${e.status!=='otkazan'?`<button class="btn olive" data-a="evMove" data-id="${e.id}">↻ Premjesti samo ovaj</button>`:''}
    ${isWork(e)?`<button class="btn ${e.status==='otkazan'?'olive':'ghost'}" data-a="evCancel" data-id="${e.id}">${e.status==='otkazan'?'Vrati termin':'Otkaži termin'}</button>`:''}
    ${c&&c.mode==='termin'&&e.status!=='otkazan'?`<button class="btn ${e.paid?'ghost':''}" data-a="evPaid" data-id="${e.id}">${e.paid?'Poništi plaćanje':ic('check',18)+' Plaćeno'}</button>`:''}
    ${c?`<button class="btn ghost" data-a="client" data-id="${c.id}">Profil</button>`:''}
@@ -1029,6 +1034,8 @@ const A={
   slot:(d,el,ev)=>{if(ev.target!==el)return;const r=el.getBoundingClientRect(),di=Math.min(6,Math.floor((ev.clientX-r.left)/(r.width/7))),m=H0*60+Math.floor((ev.clientY-r.top)/H*2)*30;evForm(null,{date:addDays(d.mon,di),start:fromMin(m)})},
   addEv:d=>evForm(null,{cid:d.cid}),
   ev:d=>evSheet(d.id),
+  evMove:d=>{const e=S.events.find(x=>x.id===d.id);openForm({title:'Premjesti termin',data:{date:e.date,start:e.start,end:e.end},saveLabel:'Premjesti',fields:[{type:'html',html:`<p class="note" style="margin-top:0">${esc(evTitle(e))}: mijenja se samo ovaj termin (${fdl(e.date)}, ${e.start}). Stalni termini ostaju isti.</p>`},{k:'date',label:'Novi datum',type:'date'},{row:[{k:'start',label:'Od',type:'time'},{k:'end',label:'Do',type:'time'}]}],
+    onSave:v=>{if(!v.date||!v.start)return toast('Upiši datum i vrijeme'),false;if(!e.moved){e.origDate=e.date;e.origStart=e.start}e.date=v.date;e.start=v.start;e.end=v.end>v.start?v.end:fromMin(toMin(v.start)+60);e.moved=true;U.cal.sel=v.date;toast('Termin premješten')}})},
   evEdit:d=>evForm(S.events.find(e=>e.id===d.id)),
   evCancel:d=>{const e=S.events.find(x=>x.id===d.id);e.status=e.status==='otkazan'?'':'otkazan';save();closeSheet();render(true);toast(e.status?'Termin otkazan':'Termin vraćen')},
   evPaid:d=>{const e=S.events.find(x=>x.id===d.id);e.paid=!e.paid;save();closeSheet();render(true)},
@@ -1111,7 +1118,8 @@ document.addEventListener('change',ev=>{
   if(a==='pe'||a==='cpe'||a==='mpe'){U.prog.ex=v;render(true)}
 });
 /* osvježi svake minute (sat, "dolazi") */
-try{if(!S.seededV1){if(S.demo||(!S.events.length&&!S.clients.length)){if(S.demo){const n=S.settings.name;S=defaults();S.settings.name=n}seedStalni();save()}else{S.seededV1=true;save()}}}catch(e){console.error(e)}
+try{if(S.seededV1&&!S.mig1){S.events.forEach(e=>{if((e.series==='stalni4'||e.series==='stalni5')&&e.start==='16:00'&&!e.moved){e.start='15:30';e.end='16:30'}})}S.mig1=true;save();
+if(!S.seededV1){if(S.demo||(!S.events.length&&!S.clients.length)){if(S.demo){const n=S.settings.name;S=defaults();S.settings.name=n}seedStalni();save()}else{S.seededV1=true;save()}}}catch(e){console.error(e)}
 setInterval(()=>{if(!document.querySelector('.ov')&&!document.hidden)render(true)},60000);
 render();
 </script>
