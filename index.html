@@ -809,7 +809,7 @@ SCREENS.financije=()=>{
     }else{
       const os=catSums('osobno',k),po=catSums('posao',k);
       const rows=(o,sc)=>Object.entries(o).sort((a,b)=>b[1]-a[1]).map(([c,v])=>{const l=num(S.settings.limits[sc][c]);return`<div style="padding:8px 0"><div class="row"><span class="sp">${esc(c)}</span><b>${eur(v)}</b>${l?`<span class="mut small">/ ${eur(l)}</span>`:''}</div>${l?`<div class="bar ${v>l?'over':''}"><i style="width:${Math.min(100,v/l*100)}%"></i></div>`:''}</div>`}).join('');
-      extra=`<div class="card" style="padding:12px 16px;margin-bottom:12px"><div class="caps mut">Po kategorijama · ${mName(k)}</div>${rows(os,'osobno')||''}${Object.keys(po).length?`<div class="caps mut" style="margin-top:10px">Posao</div>${rows(po,'posao')}`:''}${!Object.keys(os).length&&!Object.keys(po).length?'<div class="empty">Ovaj mjesec još nema troškova.</div>':''}</div>`;
+      extra=`<div class="card" style="padding:12px 16px;margin-bottom:12px"><div class="row"><span class="caps mut sp">Po kategorijama · ${mName(k)}</span><button class="link" data-a="budget" data-scope="osobno">Ciljevi ›</button></div>${rows(os,'osobno')||''}${Object.keys(po).length?`<div class="caps mut" style="margin-top:10px">Posao</div>${rows(po,'posao')}`:''}${!Object.keys(os).length&&!Object.keys(po).length?'<div class="empty">Ovaj mjesec još nema troškova.</div>':''}</div>`;
     }
     b=extra+`<div class="card list">${list.length?list.map(txRow).join(''):`<div class="empty">Još nema unosa.</div>`}</div>`;
   }else if(T==='stednje'){
@@ -866,14 +866,14 @@ function reportHTML(k){
   all.sort((a,b)=>b.v-a.v);
   const evs=S.events.filter(e=>mkey(e.date)===k&&isWork(e)),held=evs.filter(e=>e.status!=='otkazan').length,canc=evs.length-held;
   const tips=[];
-  all.filter(x=>x.l&&x.v>x.l).forEach(x=>tips.push(`<b>${esc(x.n)}</b> je prešla cilj za ${eur(x.v-x.l)} (${eur(x.v)} od ${eur(x.l)}).`));
+  all.filter(x=>x.l&&x.v>x.l).forEach(x=>tips.push(`<b>${esc(x.n)}</b>: ${eur(x.v-x.l)} preko cilja (potrošeno ${eur(x.v)}, cilj ${eur(x.l)}).`));
   if(all[0]&&ex)tips.push(`Najviše je otišlo na <b>${esc(all[0].n)}</b>: ${Math.round(all[0].v/ex*100)}% svih troškova. Ako to smanjiš za 10%, ostaje ti ${eur(all[0].v*.1)} više.`);
-  all.filter(x=>x.p>0&&x.v>x.p*1.2&&x.v-x.p>=10).slice(0,2).forEach(x=>tips.push(`<b>${esc(x.n)}</b> je porasla s ${eur(x.p)} na ${eur(x.v)} u odnosu na ${MJ[+pk.slice(5)-1]}.`));
+  all.filter(x=>x.p>0&&x.v>x.p*1.2&&x.v-x.p>=10).slice(0,2).forEach(x=>tips.push(`<b>${esc(x.n)}</b>: porast s ${eur(x.p)} na ${eur(x.v)} u odnosu na ${MJ[+pk.slice(5)-1]}.`));
   const net=inc-ex-sv;
   if(net>0)tips.push(`Ostalo ti je ${eur(net)}. Možda dio prebaciti u štednju (npr. 20% = ${eur(net*.2)})?`);
   else if(inc||ex)tips.push(`Ovaj mjesec je potrošeno više nego što je ušlo (${eur(net)}). Pogledaj najveće kategorije gore.`);
   if(canc)tips.push(`Otkazano je ${canc} ${canc===1?'termin':'termina'}. To je otprilike ${eur(canc*num(S.settings.prices.individualni))} manje zarade.`);
-  if(!all.some(x=>x.l))tips.push('Postavi ciljeve potrošnje po kategorijama (Financije → Pregled → Budžet) pa ću ti točno reći gdje si prešla.');
+  if(!all.some(x=>x.l))tips.push('Postavi ciljeve potrošnje po kategorijama (gumb ispod) pa ćeš točno vidjeti gdje si prešla.');
   const chg=(a,b)=>b?`<span class="chip ${a>=b?'green':'red'}">${a>=b?'+':''}${Math.round((a-b)/b*100)}%</span>`:'';
   return`<div class="hero"><div class="caps" style="opacity:.8">Izvještaj</div><div class="big" style="font-size:28px">${cap(mName(k))}</div>
   <div class="row" style="margin-top:10px;gap:18px"><div><div class="small" style="opacity:.8">Prihodi</div><b>${eur(inc)}</b></div><div><div class="small" style="opacity:.8">Rashodi</div><b>${eur(ex)}</b></div><div><div class="small" style="opacity:.8">Štednja</div><b>${eur(sv)}</b></div></div></div>
@@ -882,8 +882,9 @@ function reportHTML(k){
   ${trendHTML(k)}
   <div class="sec"><h2 class="sp">Na što je najviše otišlo</h2></div>
   <div class="card" style="padding:8px 16px">${all.slice(0,6).map(x=>`<div style="padding:8px 0"><div class="row"><span class="sp">${esc(x.n)} <span class="mut small">${x.sc==='posao'?'· posao':''}</span></span><b>${eur(x.v)}</b></div><div class="bar ${x.l&&x.v>x.l?'over':''}"><i style="width:${ex?x.v/all[0].v*100:0}%"></i></div></div>`).join('')||'<div class="empty">Nema troškova za ovaj mjesec.</div>'}</div>
-  <div class="sec"><h2 class="sp">Gdje možeš smanjiti</h2></div>
-  <div class="card" style="padding:6px 16px">${tips.map(x=>`<div style="padding:10px 0;border-bottom:1px solid var(--line);font-size:14.5px;line-height:1.45">${x}</div>`).join('')}</div>`;
+  <div class="sec"><h2 class="sp">Gdje možeš smanjiti</h2><button class="link" data-a="budget" data-scope="osobno">Ciljevi ›</button></div>
+  <div class="card" style="padding:6px 16px">${tips.map(x=>`<div style="padding:10px 0;border-bottom:1px solid var(--line);font-size:14.5px;line-height:1.45">${x}</div>`).join('')}</div>
+  <div class="btns"><button class="btn ghost" data-a="budget" data-scope="osobno">${ic('edit',16)} Ciljevi potrošnje · osobno</button><button class="btn ghost" data-a="budget" data-scope="posao">${ic('edit',16)} Ciljevi · posao</button></div>`;
 }
 
 /* ---------- KINEZIOAZA ---------- */
@@ -1475,7 +1476,7 @@ if(!S.seededV1){if(S.demo||(!S.events.length&&!S.clients.length)){if(S.demo){con
 
 
 /* ---------- automatsko ažuriranje: kad je na GitHubu nova verzija, app se sam osvježi ---------- */
-const APP_V='20261204053451';
+const APP_V='20261204053832';
 function checkUpdate(){fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():null).then(v=>{v=(v||'').trim();if(v&&v!==APP_V&&!document.querySelector('.ov')&&U.route!=='wk'){const k='nika_upd_'+v;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');location.replace(location.pathname+'?v='+v)}}).catch(()=>{})}
 let HID=0;
 checkUpdate();document.addEventListener('visibilitychange',()=>{if(document.hidden){HID=Date.now();return}
