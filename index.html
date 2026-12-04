@@ -244,6 +244,9 @@ svg.chart{width:100%;height:auto;display:block}
 @keyframes shake{25%{transform:translateX(-10px)}75%{transform:translateX(10px)}}
 .keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;justify-items:center}
 .keypad button{width:76px;height:76px;border-radius:50%;background:var(--card);font-size:28px;font-weight:500;display:grid;place-items:center;box-shadow:0 4px 14px rgba(80,40,20,.06)}
+.trendtip{position:absolute;top:8px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:12px;padding:9px 11px;font-size:12px;line-height:1.55;min-width:138px;pointer-events:none;z-index:3;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+.trendtip b{font-size:12.5px}
+.trendtip .r{display:flex;justify-content:space-between;gap:12px}
 .toast{position:fixed;left:50%;bottom:calc(var(--safe-b) + 100px);transform:translateX(-50%);background:var(--ink);color:#fff;padding:11px 18px;border-radius:99px;font-size:14px;z-index:60;animation:fi .2s}
 </style>
 </head>
@@ -824,6 +827,37 @@ SCREENS.financije=()=>{
   const fab=(T==='pregled'||T==='prihodi'||T==='rashodi')?`<button class="fab" data-a="addTx" data-k="${T==='prihodi'?'prihod':'rashod'}">${ic('plus',28,2)}</button>`:'';
   return topbar('Financije','Budžeti • štednje • izvještaji')+`<div class="tabs">${tabs.map(([v,l])=>`<button class="tab ${T===v?'on':''}" data-a="ftab" data-t="${v}">${l}</button>`).join('')}</div>${b}${fab}`;
 };
+/* ---------- trend zadnjih 6 mjeseci (izvještaj) ---------- */
+const MJS=['sij','velj','ožu','tra','svi','lip','srp','kol','ruj','lis','stu','pro'];
+const TC={inc:'#6B2A2E',exp:'#A8322D',sav:'#5b5f2c'};
+const eurInt=v=>Math.round(v).toLocaleString('hr-HR')+' €';
+let TREND=[];
+function niceStep(x){const p=Math.pow(10,Math.floor(Math.log10(x))),f=x/p;return(f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*p}
+function trendHTML(k){
+  TREND=[...Array(6)].map((_,i)=>{const mk=mkey(addMonths(k+'-01',i-5)),[f,t]=mRange(mk);
+    const inc=incomeOf('osobno',f,t)+incomeOf('posao',f,t),exp=expOf('osobno',f,t)+expOf('posao',f,t),sav=savedOf('osobno',f,t)+savedOf('posao',f,t);
+    return{mk,inc,exp,sav,lab:MJS[+mk.slice(5)-1]}});
+  const W=340,H=190,L=50,R=8,T=12,B=24,pw=W-L-R,ph=H-T-B;
+  const mx=Math.max(1,...TREND.flatMap(d=>[d.inc,d.exp,d.sav]));const st=niceStep(mx/4),top=Math.ceil(mx/st)*st;
+  const y=v=>T+ph-(Math.max(0,v)/top)*ph,gw=pw/6,bw=Math.min(18,gw*0.32);
+  const bar=(x,v,c)=>{if(v<=0)return`<rect x="${x}" y="${T+ph-2}" width="${bw}" height="2" rx="1" fill="#e4d9d1"/>`;const yy=y(v),h=T+ph-yy,r=Math.min(4,h);
+    return`<path d="M${x},${T+ph}V${yy+r}Q${x},${yy} ${x+r},${yy}H${x+bw-r}Q${x+bw},${yy} ${x+bw},${yy+r}V${T+ph}Z" fill="${c}"/>`};
+  let g='';for(let i=0;i<=top/st;i++){const v=i*st,yy=y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="#eee3dc"/><text x="${L-6}" y="${yy+3.5}" font-size="10" text-anchor="end" fill="#7d736c">${eurInt(v)}</text>`}
+  let bars='',hits='';TREND.forEach((d,i)=>{const cx=L+gw*i+gw/2,sel=i===5;
+    bars+=`<g opacity="${sel?1:.55}">${bar(cx-bw-1,d.inc,TC.inc)}${bar(cx+1,d.exp,TC.exp)}</g><text x="${cx}" y="${H-7}" font-size="11" text-anchor="middle" fill="${sel?'#1b1917':'#7d736c'}" font-weight="${sel?700:400}">${d.lab}</text>`;
+    hits+=`<rect x="${L+gw*i}" y="${T}" width="${gw}" height="${ph+B}" fill="transparent" data-a="trendTip" data-i="${i}" style="cursor:pointer"/>`});
+  const pts=TREND.map((d,i)=>[L+gw*i+gw/2,y(d.sav)]);
+  const line=`<polyline points="${pts.map(p=>p.join(',')).join(' ')}" fill="none" stroke="${TC.sav}" stroke-width="2" stroke-linejoin="round"/>`+pts.map((p,i)=>`<circle cx="${p[0]}" cy="${p[1]}" r="${i===5?4.5:4}" fill="${TC.sav}" stroke="#fffaf7" stroke-width="2" opacity="${i===5?1:.75}"/>`).join('');
+  const ai=sum(TREND,d=>d.inc)/6,ae=sum(TREND,d=>d.exp)/6;
+  const dot=(c,l)=>`<span style="display:inline-flex;align-items:center;gap:6px"><i style="width:9px;height:9px;border-radius:50%;background:${c};display:inline-block"></i>${l}</span>`;
+  return`<div class="sec"><h2 class="sp">Trend zadnjih 6 mjeseci</h2></div>
+  <div class="card" style="padding:14px 12px 12px;position:relative" id="trendcard">
+    <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Prihodi, rashodi i štednja zadnjih 6 mjeseci">${g}${bars}${line}${hits}</svg>
+    <div id="trendtip" class="trendtip hidden"></div>
+    <div class="legend" style="justify-content:center;margin-top:8px">${dot(TC.inc,'Prihodi')}${dot(TC.exp,'Rashodi')}${dot(TC.sav,'Štednja')}</div>
+    <div class="small mut" style="text-align:center;margin-top:6px">Prosjek 6 mj.: prihodi ${eurInt(ai)}, rashodi ${eurInt(ae)}</div>
+  </div>`;
+}
 function reportHTML(k){
   const[f,t]=mRange(k),pk=mkey(addMonths(k+'-01',-1)),[pf,pt]=mRange(pk);
   const inc=incomeOf('osobno',f,t)+incomeOf('posao',f,t),ex=expOf('osobno',f,t)+expOf('posao',f,t),sv=savedOf('osobno',f,t)+savedOf('posao',f,t);
@@ -845,6 +879,7 @@ function reportHTML(k){
   <div class="row" style="margin-top:10px;gap:18px"><div><div class="small" style="opacity:.8">Prihodi</div><b>${eur(inc)}</b></div><div><div class="small" style="opacity:.8">Rashodi</div><b>${eur(ex)}</b></div><div><div class="small" style="opacity:.8">Štednja</div><b>${eur(sv)}</b></div></div></div>
   <div class="card" style="padding:14px 16px;margin-top:12px"><div class="row"><span class="sp">Prihodi vs. ${MJ[+pk.slice(5)-1]}</span>${chg(inc,pinc)}</div><div class="row" style="margin-top:6px"><span class="sp">Rashodi vs. ${MJ[+pk.slice(5)-1]}</span>${pex?`<span class="chip ${ex<=pex?'green':'red'}">${ex>=pex?'+':''}${Math.round((ex-pex)/pex*100)}%</span>`:''}</div>
   <div class="row" style="margin-top:6px"><span class="sp">Održani termini</span><b>${held}</b></div></div>
+  ${trendHTML(k)}
   <div class="sec"><h2 class="sp">Na što je najviše otišlo</h2></div>
   <div class="card" style="padding:8px 16px">${all.slice(0,6).map(x=>`<div style="padding:8px 0"><div class="row"><span class="sp">${esc(x.n)} <span class="mut small">${x.sc==='posao'?'· posao':''}</span></span><b>${eur(x.v)}</b></div><div class="bar ${x.l&&x.v>x.l?'over':''}"><i style="width:${ex?x.v/all[0].v*100:0}%"></i></div></div>`).join('')||'<div class="empty">Nema troškova za ovaj mjesec.</div>'}</div>
   <div class="sec"><h2 class="sp">Gdje možeš smanjiti</h2></div>
@@ -1288,6 +1323,13 @@ const A={
   },
   payM:d=>{const c=client(d.id),mk=mkey(today());if(!S.cpay.some(p=>p.clientId===c.id&&p.month===mk))S.cpay.push({id:uid(),clientId:c.id,month:mk,date:today(),amount:clientAmount(c),wallet:d.w||termW()});save();closeSheet();toast('Članarina zabilježena: '+eur(clientAmount(c)));render(true)},
   cashMove:()=>openForm({title:'Gotovina ↔ račun',data:{dir:'podizanje',amount:'',date:today()},fields:[{k:'dir',label:'Što',type:'select',options:[{v:'podizanje',l:'Podigla gotovinu (račun → gotovina)'},{v:'uplata',l:'Uplatila gotovinu na račun'}]},{k:'amount',label:'Iznos (€)',type:'number'},{k:'date',label:'Datum',type:'date'}],onSave:v=>{if(num(v.amount)<=0)return toast('Upiši iznos'),false;S.tx.push({id:uid(),kind:'prijenos',dir:v.dir,amount:num(v.amount),date:v.date||today(),scope:'osobno'})}}),
+  trendTip:(d,el)=>{const tip=document.getElementById('trendtip'),card=document.getElementById('trendcard');if(!tip||!card)return;
+    if(tip.dataset.i===d.i&&!tip.classList.contains('hidden')){tip.classList.add('hidden');return}
+    const t=TREND[+d.i],net=t.inc-t.exp,svg=card.querySelector('svg'),sw=svg.getBoundingClientRect().width,scale=sw/340,cw=card.clientWidth;
+    let x=(50+(290/6)*(+d.i)+(290/12))*scale+(svg.getBoundingClientRect().left-card.getBoundingClientRect().left);x=Math.max(80,Math.min(cw-80,x));
+    tip.style.left=x+'px';tip.dataset.i=d.i;
+    tip.innerHTML=`<b>${cap(MJ[+t.mk.slice(5)-1])} ${t.mk.slice(0,4)}.</b><div class="r"><span>Prihodi</span><span>${eurInt(t.inc)}</span></div><div class="r"><span>Rashodi</span><span>${eurInt(t.exp)}</span></div><div class="r"><span>Štednja</span><span>${eurInt(t.sav)}</span></div><div class="r" style="border-top:1px solid rgba(255,255,255,.25);margin-top:3px;padding-top:3px"><span>Neto</span><span>${net>=0?'+':'−'}${eurInt(Math.abs(net))}</span></div>`;
+    tip.classList.remove('hidden')},
   report:()=>{S.reportSeen=prevMonth();save();U.fin='izvjestaj';U.sub=prevMonth();go('financije',{sub:prevMonth()})},
   todo:d=>{const t=S.todos.find(x=>x.id===d.id);if(U.route==='osobno'&&U.sub==='todo'&&t.done===false){}t.done=!t.done;save();render(true)},
   addTodo:()=>simpleForm(()=>S.todos,null,'Novi zadatak',[{k:'text',label:'Zadatak'},{k:'due',label:'Rok (nije obavezno)',type:'date'}],v=>need(v.text,'Upiši zadatak')&&{text:v.text.trim(),due:v.due,done:false}),
@@ -1433,7 +1475,7 @@ if(!S.seededV1){if(S.demo||(!S.events.length&&!S.clients.length)){if(S.demo){con
 
 
 /* ---------- automatsko ažuriranje: kad je na GitHubu nova verzija, app se sam osvježi ---------- */
-const APP_V='20261203215207';
+const APP_V='20261204053451';
 function checkUpdate(){fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():null).then(v=>{v=(v||'').trim();if(v&&v!==APP_V&&!document.querySelector('.ov')&&U.route!=='wk'){const k='nika_upd_'+v;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');location.replace(location.pathname+'?v='+v)}}).catch(()=>{})}
 let HID=0;
 checkUpdate();document.addEventListener('visibilitychange',()=>{if(document.hidden){HID=Date.now();return}
